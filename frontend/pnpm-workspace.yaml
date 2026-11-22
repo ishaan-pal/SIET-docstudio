@@ -1,0 +1,5 @@
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+patchedDependencies:
+  tiptap-pagination-plus@3.1.0: patches/tiptap-pagination-plus@3.1.0.patch

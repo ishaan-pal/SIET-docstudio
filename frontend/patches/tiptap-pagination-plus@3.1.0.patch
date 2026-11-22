@@ -1,0 +1,18 @@
+diff --git a/dist/PaginationPlus.js b/dist/PaginationPlus.js
+index 186b6759ba503bbc707e3d8efa98e8b6e396b026..c91bf183874c6c008bb3de4a549838eb3d1af0e4 100644
+--- a/dist/PaginationPlus.js
++++ b/dist/PaginationPlus.js
+@@ -547,12 +547,7 @@ const calculatePageCount = (view, pageOptions, headerHeight = 0, footerHeight =
+                 const allBreaksAfterLastElement = Array.from(paginationElement.querySelectorAll(".breaker"));
+                 const allBreaksAfterLastElementRect = allBreaksAfterLastElement.filter(element => element.getBoundingClientRect().top > lastElementRect.bottom);
+                 const removePage = allBreaksAfterLastElementRect.length;
+-                if (removePage > 1) {
+-                    return currentPageCount - removePage;
+-                }
+-                else {
+-                    return currentPageCount;
+-                }
++                if (removePage > 0) { return Math.max(1, currentPageCount - removePage + 1); } else { return currentPageCount; }
+             }
+         }
+         return 1;
