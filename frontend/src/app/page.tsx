@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crop, ImagePlus, PenLine, RotateCcw, RotateCw, Sparkles, Trash2 } from "lucide-react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { Node as TiptapNode, mergeAttributes } from "@tiptap/core";
+import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
+import { DOMParser as ProseMirrorDOMParser } from "@tiptap/pm/model";
+import { convertPastedSections } from "@/lib/paste-sections";
+import { insertImageFile, isImageFile, tableImageExtensions } from "@/lib/editor-media";
+import { TableImageButtons, TableImageContextBar } from "@/components/TableImageTools";
+import { TocPage } from "@/components/TocPage";
+import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages } from "@/lib/toc";
 import { PaginationPlus } from "tiptap-pagination-plus";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -25,7 +32,7 @@ const baseSections: Section[] = [
   { id: "certificate", label: "Certificate", title: "Certificate", group: "Front matter", page: "iii", guidance: "Optional page. Upload a scan of your internship or training certificate. Landscape images can be rotated and cropped to fit this portrait page. Remove the page if you do not need it and the following page numbers move up." },
   { id: "acknowledgements", label: "Acknowledgements", title: "Acknowledgements", group: "Front matter", page: "iii", guidance: "Maximum one page. Acknowledge people who contributed to completion of the B.Tech. work." },
   { id: "abstract", label: "Abstract", title: "Abstract", group: "Front matter", page: "iv", guidance: "Approximately 100–150 words. Summarise the project, objectives, findings and chapter coverage. Add up to 7 keywords. No figures or tables." },
-  { id: "toc", label: "Table of contents", title: "Table of Contents", group: "Front matter", page: "v", guidance: "Will be generated from the document structure and final pagination in a later milestone." },
+  { id: "toc", label: "Table of contents", title: "Table of Contents", group: "Front matter", page: "v", guidance: "Generated automatically from the numbered section headings of every chapter. Page numbers follow the chapters' pagination and update as you edit. This page cannot be edited by hand." },
   { id: "figures", label: "List of figures", title: "List of Figures", group: "Front matter", page: "vi", guidance: "Figure captions and final page numbers will be collected automatically after figure insertion and pagination are implemented." },
   { id: "tables", label: "List of tables", title: "List of Tables", group: "Front matter", page: "vii", guidance: "Table captions and final page numbers will be collected automatically after table insertion and pagination are implemented." },
   { id: "abbreviations", label: "Abbreviations", title: "Abbreviations", group: "Front matter", page: "viii", guidance: "List abbreviations without numbering or bullets, as specified in the SIET reference." },
@@ -879,7 +886,63 @@ const SietChapterDocumentHeader = TiptapNode.create({
       return { dom };
     };
   },
+  // The chapter number/title block is template-controlled: nothing may be typed
+  // above it, it cannot be edited, and it always stays the first block.
+  addProseMirrorPlugins() {
+    const typeName = this.name;
+    return [
+      new Plugin({
+        key: new PluginKey("sietChapterHeaderGuard"),
+        // Reject any change that lands strictly before the end of the header
+        // (e.g. typing or pasting at the very start of the document).
+        filterTransaction(tr, state) {
+          if (!tr.docChanged) return true;
+          const first = state.doc.firstChild;
+          if (first?.type.name !== typeName) return true;
+          const headerEnd = first.nodeSize;
+          for (const step of tr.steps) {
+            let blocked = false as boolean;
+            let coversHeader = false as boolean;
+            step.getMap().forEach((oldStart: number, oldEnd: number) => {
+              if (oldStart < headerEnd && oldEnd >= headerEnd) coversHeader = true;
+              else if (oldStart < headerEnd) blocked = true;
+            });
+            if (blocked) return false;
+            // Whole-document replacements (select all + delete/paste) are allowed;
+            // the header is put back by appendTransaction below.
+            if (coversHeader) break;
+          }
+          return true;
+        },
+        // Guarantee exactly one, unmodified header as the first block.
+        appendTransaction(transactions, oldState, newState) {
+          if (!transactions.some((t) => t.docChanged)) return null;
+          const original = oldState.doc.firstChild;
+          if (original?.type.name !== typeName) return null;
+          const doc = newState.doc;
+          const headers: Array<[number, number]> = [];
+          doc.forEach((node, offset) => {
+            if (node.type.name === typeName) headers.push([offset, offset + node.nodeSize]);
+          });
+          const first = doc.firstChild;
+          const intact =
+            headers.length === 1 &&
+            first?.type.name === typeName &&
+            first.attrs.chapter === original.attrs.chapter &&
+            first.attrs.title === original.attrs.title;
+          if (intact) return null;
+          const tr = newState.tr;
+          for (const [from, to] of headers.reverse()) tr.delete(from, to);
+          tr.insert(0, original.type.create(original.attrs));
+          if (tr.doc.childCount === 1) tr.insert(tr.doc.content.size, newState.schema.nodes.paragraph.create());
+          return tr;
+        },
+      }),
+    ];
+  },
 });
+
+const CHAPTER_HEADER_HTML_PATTERN = /<div\b[^>]*data-siet-chapter-document-header[^>]*>(?:\s*<div\b[^>]*>[^<]*<\/div>){0,2}\s*<\/div>/gi;
 
 function removeLegacyManualPageBreaks(html: string): string {
   let cleaned = html.replace(
@@ -894,10 +957,13 @@ function removeLegacyManualPageBreaks(html: string): string {
 }
 
 function ensureChapterDocumentHeader(section: Section, html: string): string {
-  if (!section.chapter || html.includes("data-siet-chapter-document-header")) return html;
+  if (!section.chapter) return html;
   const chapter = escapeSectionTitleHtml(section.chapter);
   const title = escapeSectionTitleHtml(section.title);
-  return `<div data-siet-chapter-document-header="true" data-chapter="${chapter}" data-title="${title}"></div>${html || "<p></p>"}`;
+  // Drop any stored header (older drafts could have text typed above it) and
+  // always put a fresh one first, so the header is the first block.
+  const body = html.replace(CHAPTER_HEADER_HTML_PATTERN, "").trim();
+  return `<div data-siet-chapter-document-header="true" data-chapter="${chapter}" data-title="${title}"></div>${body || "<p></p>"}`;
 }
 
 const SectionNumberToken = TiptapNode.create({
@@ -1074,18 +1140,17 @@ function removeLegacyGuidance(sectionId: string, html: string): string {
 
   // If removing old sample copy leaves a heading with no body block, create an empty paragraph
   // so the Placeholder hint appears immediately after that heading.
-  cleaned = cleaned.replace(/(<h2\b[^>]*>[\s\S]*?<\/h2>)(?!\s*<(?:p|ul|ol)\b)/gi, "$1<p></p>");
+  cleaned = cleaned.replace(/(<h2\b[^>]*>[\s\S]*?<\/h2>)(?!\s*<(?:p|ul|ol|table|figure|img)\b)/gi, "$1<p></p>");
   return cleaned;
 }
 
-function renumberChapterSectionHeadings(editor: Editor, chapterNumber: number): void {
+function applyChapterRenumbering(tr: Transaction, chapterNumber: number): Transaction {
   const items: Array<{ pos: number; node: any; number: string }> = [];
-  editor.state.doc.descendants((node, pos) => {
+  tr.doc.descendants((node, pos) => {
     const number = getProtectedSectionNumber(node, chapterNumber);
     if (number) items.push({ pos, node, number });
   });
 
-  const tr = editor.state.tr;
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
     const expectedNumber = `${chapterNumber}.${index + 1}`;
@@ -1099,9 +1164,13 @@ function renumberChapterSectionHeadings(editor: Editor, chapterNumber: number): 
       tr.setNodeMarkup(item.pos + 1, undefined, { ...numberNode.attrs, number: expectedNumber });
     }
   }
-  if (tr.docChanged) editor.view.dispatch(tr);
+  return tr;
 }
 
+function renumberChapterSectionHeadings(editor: Editor, chapterNumber: number): void {
+  const tr = applyChapterRenumbering(editor.state.tr, chapterNumber);
+  if (tr.docChanged) editor.view.dispatch(tr);
+}
 
 function removeEmptyDefaultChapterSections(sectionId: string, html: string): string {
   const defaults: Record<string, string[]> = {
@@ -1148,7 +1217,7 @@ function removeEmptyDefaultChapterSections(sectionId: string, html: string): str
   return /<(?:p|h2|ul|ol)\b/i.test(result) ? result : `${result}<p></p>`;
 }
 
-function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, onPageCount, pageStart = 1 }: { section: Section; content: string; onChange: (v: string) => void; onEditor: (v: Editor | null) => void; enableSectionBuilder: boolean; onPageCount: (sectionId: string, count: number) => void; pageStart?: number }) {
+function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, onPageCount, onHeadingPages, pageStart = 1 }: { section: Section; content: string; onChange: (v: string) => void; onEditor: (v: Editor | null) => void; enableSectionBuilder: boolean; onPageCount: (sectionId: string, count: number) => void; onHeadingPages: (sectionId: string, pages: Record<string, number>) => void; pageStart?: number }) {
   const rawInitialContent = removeLegacyManualPageBreaks(content || starterContent[section.id] || "<p></p>");
   const cleanedInitialContent = removeEmptyDefaultChapterSections(
     section.id,
@@ -1187,6 +1256,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
         includeChildren: !paginatedChapter,
       }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
+      ...tableImageExtensions,
       ...(paginatedChapter ? [
         SietChapterDocumentHeader,
         PaginationPlus.configure({
@@ -1220,6 +1290,49 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
     onDestroy: () => onEditor(null),
     editorProps: {
       attributes: { class: "tiptap document-prose", spellcheck: "true" },
+      // Pasted text that contains section headings ("1.1 Background", "## Scope",
+      // Word/Docs headings, ...) becomes numbered SIET section headings with the
+      // text below each one as its content. Anything else pastes as normal.
+      handlePaste: (view, event) => {
+        const clipboard = event.clipboardData;
+        if (!clipboard) return false;
+
+        // A pasted screenshot / copied image (no text alongside it) becomes an image block.
+        const pastedImage = Array.from(clipboard.files ?? []).find(isImageFile);
+        if (pastedImage && !clipboard.getData("text/plain").trim()) {
+          void insertImageFile(view, pastedImage);
+          return true;
+        }
+
+        if (!paginatedChapter || chapterNumber === null || chapterNumber < 1) return false;
+
+        // Only convert when pasting into an ordinary top-level paragraph, not
+        // inside a heading, list item or table.
+        const { $from } = view.state.selection;
+        if ($from.depth !== 1 || $from.parent.type.name !== "paragraph") return false;
+
+        const converted = convertPastedSections({
+          html: clipboard.getData("text/html"),
+          text: clipboard.getData("text/plain"),
+          chapterNumber,
+        });
+        if (!converted) return false;
+
+        const container = document.createElement("div");
+        container.innerHTML = converted.html;
+        const slice = ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(container);
+        const tr = applyChapterRenumbering(view.state.tr.replaceSelection(slice), chapterNumber);
+        view.dispatch(tr.scrollIntoView().setMeta("paste", true).setMeta("uiEvent", "paste"));
+        return true;
+      },
+      handleDrop: (view, event) => {
+        const droppedImage = Array.from(event.dataTransfer?.files ?? []).find(isImageFile);
+        if (!droppedImage) return false;
+        event.preventDefault();
+        const target = view.posAtCoords({ left: event.clientX, top: event.clientY });
+        void insertImageFile(view, droppedImage, target?.pos);
+        return true;
+      },
       handleKeyDown: (view, event) => {
         if (event.key !== "Backspace" && event.key !== "Delete") return false;
 
@@ -1315,6 +1428,9 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
         const footerCount = editor.view.dom.querySelectorAll<HTMLElement>(".rm-page-footer").length;
         const pageCount = pageSurfaceCount || footerCount || 1;
         onPageCount(section.id, Math.max(1, pageCount));
+        // Page of every numbered section heading, for the table of contents.
+        const chapterNumber = Number(/\d+/.exec(section.chapter ?? "")?.[0] ?? 0);
+        if (chapterNumber > 0) onHeadingPages(section.id, measureHeadingPages(editor, chapterNumber));
       });
     };
     const mutationObserver = new MutationObserver(report);
@@ -1333,7 +1449,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
       editor.off("transaction", report);
       window.removeEventListener("resize", report);
     };
-  }, [editor, paginatedChapter, section.id, onPageCount]);
+  }, [editor, paginatedChapter, section.id, section.chapter, onPageCount, onHeadingPages]);
 
   // SIET_REMOVE_PAGINATION_DOUBLE_MARGIN_REGRESSION_V1
   // SIET_PAGINATION_STYLE_LIFECYCLE_AND_CONTENT_MARGINS_V1
@@ -1808,6 +1924,7 @@ export default function Home() {
   const [metadata, setMetadata] = useState(defaultMetadata);
   const [contentMap, setContentMap] = useState<Record<string, string>>({});
   const [chapterPageCounts, setChapterPageCounts] = useState<Record<string, number>>({ chapter1: 1, chapter2: 1, chapter3: 1, chapter4: 1, chapter5: 1 });
+  const [headingPages, setHeadingPages] = useState<HeadingPages>({});
   const [editor, setEditor] = useState<Editor | null>(null);
   const workspaceHistoryActive = useRef(false);
 
@@ -1874,6 +1991,7 @@ export default function Home() {
     setMetadata({ ...defaultMetadata, documentLabel: DOCUMENT_TITLES[selectedDocument] });
     setContentMap({});
     setChapterPageCounts({ chapter1: 1, chapter2: 1, chapter3: 1, chapter4: 1, chapter5: 1 });
+    setHeadingPages({});
     setCertImage("");
 
     try {
@@ -1899,6 +2017,19 @@ export default function Home() {
             return next;
           });
         }
+        if (data.headingPages && typeof data.headingPages === "object") {
+          const restored: HeadingPages = {};
+          for (const [sectionId, pages] of Object.entries(data.headingPages as Record<string, unknown>)) {
+            if (!pages || typeof pages !== "object") continue;
+            const clean: Record<string, number> = {};
+            for (const [number, page] of Object.entries(pages as Record<string, unknown>)) {
+              const value = Number(page);
+              if (Number.isFinite(value) && value >= 1) clean[number] = Math.trunc(value);
+            }
+            restored[sectionId] = clean;
+          }
+          setHeadingPages(restored);
+        }
       }
       const storedCertificate = localStorage.getItem(certificateStorageKey(selectedDocument));
       if (storedCertificate) setCertImage(storedCertificate);
@@ -1920,6 +2051,16 @@ export default function Home() {
     const safeCount = Math.max(1, Math.trunc(count) || 1);
     setChapterPageCounts((current) => current[sectionId] === safeCount ? current : { ...current, [sectionId]: safeCount });
   }, []);
+  // Merged, not replaced: a heading that cannot be measured right now keeps its last known page.
+  const updateHeadingPages = useCallback((sectionId: string, pages: Record<string, number>) => {
+    setHeadingPages((current) => {
+      const previous = current[sectionId] ?? {};
+      const merged = { ...previous, ...pages };
+      const keys = Object.keys(merged);
+      if (keys.length === Object.keys(previous).length && keys.every((key) => previous[key] === merged[key])) return current;
+      return { ...current, [sectionId]: merged };
+    });
+  }, []);
   const totalMainPages = Object.values(chapterPageCounts).reduce((sum, count) => sum + Math.max(1, Math.trunc(count) || 1), 0);
   // Fall back to the first section if the requested one is not part of this document
   // type (e.g. the certificate page), and use that same id everywhere below.
@@ -1927,12 +2068,29 @@ export default function Home() {
   const activeId = activeSection.id;
   const activeChapterPageStart = activeSection.group === "Main content" ? Number(activeSection.page.split("–")[0]) || 1 : 1;
   const activeContent = contentMap[activeId] ?? starterContent[activeId] ?? "";
-  const isLetter = activeId === "cover" || activeId === "declaration" || activeId === "certificate" || activeId === "acknowledgements" || activeId === "abstract";
+  // Table of contents. Rows are only built while that page is open (nothing else needs them),
+  // so typing in a chapter never pays for it. Front-matter pages are fixed; chapter pages follow
+  // the saved chapter page counts, and each numbered heading adds its measured page within its chapter.
+  const tocPages = useMemo(
+    () => (activeId === "toc" ? paginateToc(buildTocRows({ sections, contentMap, certificateOn })) : []),
+    [activeId, sections, contentMap, certificateOn],
+  );
+  const tocSources = useMemo(() => {
+    const chapterIds = sections.filter((section) => section.group === "Main content" && section.chapter).map((section) => section.id);
+    const backIds = sections.filter((section) => section.group === "Back matter").map((section) => section.id);
+    return {
+      chapterStarts: chapterStartPages(chapterIds, chapterPageCounts),
+      headingPages,
+      backPages: backMatterPages(backIds, totalChapterPages(chapterIds, chapterPageCounts) + 1),
+    };
+  }, [sections, chapterPageCounts, headingPages]);
+  const isLetter = activeId === "cover" || activeId === "declaration" || activeId === "certificate" || activeId === "acknowledgements" || activeId === "abstract" || activeId === "toc";
   const started = activeSectionList.filter((s) =>
     s.id === "certificate" ? Boolean(certImage) :
     s.id === "cover" || s.id === "declaration" ? (Object.keys(metadata) as Array<keyof Metadata>).some((key) => key !== "documentLabel" && metadata[key] !== defaultMetadata[key]) :
     s.id === "abstract" ? hasAbstractContent(contentMap.abstract ?? "") :
-    Boolean((contentMap[s.id] ?? "").replace(/<[^>]*>/g, "").trim())
+    s.id === "toc" ? Object.values(headingPages).some((pages) => Object.keys(pages).length > 0) :
+    Boolean((contentMap[s.id] ?? "").replace(CHAPTER_HEADER_HTML_PATTERN, "").replace(/<[^>]*>/g, "").trim()) || /<(?:img|table)\b/i.test(contentMap[s.id] ?? "")
   ).length;
 
   useEffect(() => {
@@ -1940,14 +2098,14 @@ export default function Home() {
     setSaveState("Saving...");
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify({ metadata, contentMap, chapterPageCounts }));
+        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify({ metadata, contentMap, chapterPageCounts, headingPages }));
         setSaveState("Saved locally");
       } catch {
         setSaveState("Could not save locally");
       }
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [metadata, contentMap, chapterPageCounts, loaded, selectedDocument]);
+  }, [metadata, contentMap, chapterPageCounts, headingPages, loaded, selectedDocument]);
 
   useEffect(() => {
     if (selectedDocument === null) return;
@@ -1985,10 +2143,12 @@ export default function Home() {
       <div className="editor-toolbar">
         <div className="toolbar-group"><span className="style-select locked-style-label"><LockKeyhole size={11} /> SIET text styles</span><span className="font-select">Times New Roman</span><span className="size-select">12 pt</span></div>
         <div className="toolbar-divider" /><div className="toolbar-group"><ToolButton title="Bold" active={editor?.isActive("bold")} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={15} /></ToolButton><ToolButton title="Italic" active={editor?.isActive("italic")} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolButton><ToolButton title="Bullet list" active={editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={16} /></ToolButton><ToolButton title="Numbered list" active={editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton></div>
+        <div className="toolbar-divider" /><TableImageButtons editor={editor} />
         <div className="toolbar-spacer" /><div className="locked-format"><LockKeyhole size={12} /> Justified · 1.5 line spacing</div>
       </div>
+      <TableImageContextBar editor={editor} />
       <div className="canvas-scroll"><div className="canvas-heading"><div><span className="eyebrow">EDITING {DOCUMENT_TITLES[selectedDocument].toUpperCase()}</span><h1>{activeSection.chapter ? `${activeSection.chapter}: ${activeSection.title}` : activeSection.title}</h1></div><div className="page-counter"><span>PAGE</span><strong>{activeSection.page}</strong><span>OF {activeSection.group === "Main content" ? totalMainPages : activeSectionList.length}</span></div></div>
-        <div className="page-stage">{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={selectedDocument === "project-report" || selectedDocument === "synopsis" ? "required" : selectedDocument === "seminar-report" ? "hidden" : "optional"} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} pageStart={activeChapterPageStart} />}</div>
+        <div className="page-stage">{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={selectedDocument === "project-report" || selectedDocument === "synopsis" ? "required" : selectedDocument === "seminar-report" ? "hidden" : "optional"} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} /> : activeId === "toc" ? <TocPage pages={tocPages} sources={tocSources} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} onHeadingPages={updateHeadingPages} pageStart={activeChapterPageStart} />}</div>
         <div className="canvas-footer"><span><ShieldCheck size={13} /> Template structure preset</span><span>{isLetter ? "US Letter · Portrait" : "A4 · Portrait"}</span><span>100% zoom</span></div>
       </div>
     </section>
