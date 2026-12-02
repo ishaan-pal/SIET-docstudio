@@ -2766,3 +2766,56 @@
 @media print {
   .a4-page.toc-page { box-shadow: none; }
 }
+
+/* SIET_LIST_PAGES_V1
+   Generated List of Figures / List of Tables. Positions and sizes come from
+   LIST_LAYOUT / LIST_CONFIG in src/lib/lists.ts through the --list-* custom
+   properties set on each page; this block only holds typography. Same page,
+   margins and title position as the table of contents. */
+
+.list-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+
+.a4-page.list-page {
+  font-family: "Times New Roman", Times, serif;
+  color: #000;
+  box-shadow: 0 4px 22px #26355212, 0 1px 3px #26355212;
+}
+
+.list-title {
+  text-align: center;
+  font-size: 21.333px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.list-row {
+  display: grid;
+  grid-template-columns: var(--list-number-width) minmax(0, 1fr) var(--list-page-column);
+  align-items: center;
+  height: var(--list-row-height);
+  font-size: 16px;
+  line-height: 1.2;
+  font-weight: 400;
+}
+
+.list-number { white-space: nowrap; }
+.list-title-cell { min-width: 0; text-align: left; }
+.list-pageno { text-align: center; }
+
+.list-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Header row: bold, TITLE centred over its column, with a small gap under it. */
+.list-row-head {
+  font-weight: 700;
+  margin-bottom: var(--list-header-gap);
+}
+.list-row-head .list-title-cell { text-align: center; }
+
+@media print {
+  .a4-page.list-page { box-shadow: none; }
+}

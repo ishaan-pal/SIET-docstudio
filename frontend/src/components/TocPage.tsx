@@ -10,22 +10,87 @@ import {
   type TocRow,
 } from "@/lib/toc";
 
-/** Layout numbers go to CSS as custom properties so globals.css holds no copies of them. */
-const pageVariables = {
-  "--toc-row-height": `${TOC_LAYOUT.rowHeight}px`,
-  "--toc-page-column": `${TOC_LAYOUT.pageColumnWidth}px`,
-  "--toc-sub-indent": `${TOC_LAYOUT.subRowIndent}px`,
-  "--toc-number-width": `${TOC_LAYOUT.subRowNumberWidth}px`,
-} as CSSProperties;
+/**
+ * Every layout and typography rule lives here as inline style, so the page
+ * looks right whether or not any stylesheet block for it is loaded. Only the
+ * shared `.a4-page` look (background, shadow, print rules) comes from the
+ * global stylesheet.
+ */
+const FONT: CSSProperties = {
+  fontFamily: '"Times New Roman", Times, serif',
+  color: "#000",
+  fontSize: 16,
+  lineHeight: 1.2,
+  textAlign: "left",
+};
+
+const styles = {
+  wrap: { display: "flex", flexDirection: "column", alignItems: "center", gap: 12 } satisfies CSSProperties,
+  page: {
+    ...FONT,
+    position: "relative",
+    width: TOC_LAYOUT.pageWidth,
+    minWidth: TOC_LAYOUT.pageWidth,
+    height: TOC_LAYOUT.pageHeight,
+    minHeight: TOC_LAYOUT.pageHeight,
+    flex: `0 0 ${TOC_LAYOUT.pageWidth}px`,
+    background: "#fff",
+    overflow: "hidden",
+  } satisfies CSSProperties,
+  title: {
+    ...FONT,
+    position: "absolute",
+    left: TOC_LAYOUT.left,
+    width: TOC_LAYOUT.titleWidth,
+    top: TOC_LAYOUT.titleTop,
+    lineHeight: `${TOC_LAYOUT.titleHeight}px`,
+    fontSize: 21.333,
+    fontWeight: 700,
+    textAlign: "center",
+    whiteSpace: "nowrap",
+  } satisfies CSSProperties,
+  rows: { position: "absolute", left: TOC_LAYOUT.left, width: TOC_LAYOUT.width } satisfies CSSProperties,
+  row: {
+    ...FONT,
+    display: "grid",
+    gridTemplateColumns: `minmax(0, 1fr) ${TOC_LAYOUT.pageColumnWidth}px`,
+    alignItems: "center",
+    height: TOC_LAYOUT.rowHeight,
+    fontWeight: 400,
+  } satisfies CSSProperties,
+  label: { display: "flex", alignItems: "baseline", minWidth: 0 } satisfies CSSProperties,
+  number: { flex: `0 0 ${TOC_LAYOUT.subRowNumberWidth}px` } satisfies CSSProperties,
+  text: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } satisfies CSSProperties,
+  pageNumber: { textAlign: "center" } satisfies CSSProperties,
+} as const;
+
+/** Bold rows: the header and each chapter (title and page number). Back matter: bold title, plain page number. */
+function rowStyle(kind: TocRow["kind"] | "head"): CSSProperties {
+  return kind === "head" || kind === "chapter" ? { ...styles.row, fontWeight: 700 } : styles.row;
+}
+
+function labelStyle(kind: TocRow["kind"] | "head"): CSSProperties {
+  if (kind === "section") return { ...styles.label, paddingLeft: TOC_LAYOUT.subRowIndent };
+  if (kind === "back") return { ...styles.label, fontWeight: 700 };
+  return styles.label;
+}
 
 function TocRowView({ row, page }: { row: TocRow; page: string }) {
   return (
-    <div className={`toc-row toc-row-${row.kind}`}>
-      <div className="toc-label" title={row.label}>
-        {row.kind === "section" && <span className="toc-number">{row.number}</span>}
-        <span className="toc-text">{row.label}</span>
+    <div className={`toc-row toc-row-${row.kind}`} style={rowStyle(row.kind)}>
+      <div className="toc-label" style={labelStyle(row.kind)} title={row.label}>
+        {row.kind === "section" && (
+          <span className="toc-number" style={styles.number}>
+            {row.number}
+          </span>
+        )}
+        <span className="toc-text" style={styles.text}>
+          {row.label}
+        </span>
       </div>
-      <div className="toc-page">{page}</div>
+      <div className="toc-page-number" style={styles.pageNumber}>
+        {page}
+      </div>
     </div>
   );
 }
@@ -38,7 +103,7 @@ function TocRowView({ row, page }: { row: TocRow; page: string }) {
  */
 export function TocPage({ pages, sources }: { pages: TocRow[][]; sources: TocPageSources }) {
   return (
-    <div className="toc-wrap">
+    <div className="toc-wrap" style={styles.wrap}>
       {pages.map((rows, pageIndex) => {
         const first = pageIndex === 0;
         return (
@@ -46,45 +111,25 @@ export function TocPage({ pages, sources }: { pages: TocRow[][]; sources: TocPag
             key={pageIndex}
             className="a4-page toc-page"
             aria-label={`Table of contents, page ${pageIndex + 1} of ${pages.length}`}
-            style={{
-              ...pageVariables,
-              position: "relative",
-              width: TOC_LAYOUT.pageWidth,
-              minWidth: TOC_LAYOUT.pageWidth,
-              height: TOC_LAYOUT.pageHeight,
-              minHeight: TOC_LAYOUT.pageHeight,
-              flex: `0 0 ${TOC_LAYOUT.pageWidth}px`,
-              background: "#fff",
-              overflow: "hidden",
-            }}
+            style={styles.page}
           >
             {first && (
-              <div
-                className="toc-title"
-                style={{
-                  position: "absolute",
-                  left: TOC_LAYOUT.left,
-                  width: TOC_LAYOUT.titleWidth,
-                  top: TOC_LAYOUT.titleTop,
-                  lineHeight: `${TOC_LAYOUT.titleHeight}px`,
-                }}
-              >
+              <div className="toc-title" style={styles.title}>
                 {TOC_TITLE}
               </div>
             )}
             <div
               className="toc-rows"
-              style={{
-                position: "absolute",
-                left: TOC_LAYOUT.left,
-                width: TOC_LAYOUT.width,
-                top: first ? TOC_LAYOUT.firstRowsTop : TOC_LAYOUT.continuationTop,
-              }}
+              style={{ ...styles.rows, top: first ? TOC_LAYOUT.firstRowsTop : TOC_LAYOUT.continuationTop }}
             >
               {first && (
-                <div className="toc-row toc-row-head">
-                  <div className="toc-label">{TOC_COLUMN_LABELS.description}</div>
-                  <div className="toc-page">{TOC_COLUMN_LABELS.page}</div>
+                <div className="toc-row toc-row-head" style={rowStyle("head")}>
+                  <div className="toc-label" style={labelStyle("head")}>
+                    {TOC_COLUMN_LABELS.description}
+                  </div>
+                  <div className="toc-page-number" style={styles.pageNumber}>
+                    {TOC_COLUMN_LABELS.page}
+                  </div>
                 </div>
               )}
               {rows.map((row) => (

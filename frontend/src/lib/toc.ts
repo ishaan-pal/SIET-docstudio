@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import type { EditorView } from "@tiptap/pm/view";
 
 /**
  * Table-of-contents model: which rows the TOC shows, how they split across
@@ -11,16 +12,17 @@ import type { Editor } from "@tiptap/core";
 /* ------------------------------------------------------------------------- */
 
 /**
- * Front-matter rows of the TOC, in the order they are listed. Their page
- * labels are fixed (they never change), so only Chapter 1 onwards is tracked.
+ * Front-matter sections listed in the TOC. Their page labels are not tracked
+ * from content: they come from the section numbering (TocPageSources.frontPages),
+ * so the TOC can never disagree with the sidebar.
  */
-export const TOC_FRONT_MATTER: readonly { id: string; page: string }[] = [
-  { id: "declaration", page: "ii" },
-  { id: "certificate", page: "iii" },
-  { id: "acknowledgements", page: "iv" },
-  { id: "tables", page: "v" },
-  { id: "figures", page: "vi" },
-  { id: "abbreviations", page: "vii" },
+export const TOC_FRONT_MATTER_IDS: readonly string[] = [
+  "declaration",
+  "certificate",
+  "acknowledgements",
+  "figures",
+  "tables",
+  "abbreviations",
 ];
 
 /** Back-matter sections listed in the TOC. */
@@ -74,8 +76,6 @@ export type TocRow = {
   sectionId: string;
   /** "1.2" for numbered headings. */
   number?: string;
-  /** Fixed page label (front matter only). */
-  page?: string;
   label: string;
 };
 
@@ -83,6 +83,8 @@ export type TocRow = {
 export type HeadingPages = Record<string, Record<string, number>>;
 
 export type TocPageSources = {
+  /** Front-matter section id -> its (first) roman page label. */
+  frontPages: Readonly<Record<string, string>>;
   /** Chapter section id -> first page of the chapter. */
   chapterStarts: Readonly<Record<string, number>>;
   headingPages: HeadingPages;
@@ -110,7 +112,7 @@ function decodeEntities(value: string): string {
     .replace(/&amp;/gi, "&");
 }
 
-function plainText(html: string): string {
+export function plainText(html: string): string {
   return decodeEntities(html.replace(/<[^>]*>/g, "")).replace(/\u200b/g, "").replace(/\s+/g, " ").trim();
 }
 
@@ -158,15 +160,14 @@ export function buildTocRows(input: {
   const { sections, contentMap, certificateOn } = input;
   const rows: TocRow[] = [];
 
-  for (const { id, page } of TOC_FRONT_MATTER) {
-    const section = sections.find((candidate) => candidate.id === id && candidate.group === "Front matter");
-    if (!section || (id === "certificate" && !certificateOn)) continue;
+  for (const section of sections) {
+    if (section.group !== "Front matter" || !TOC_FRONT_MATTER_IDS.includes(section.id)) continue;
+    if (section.id === "certificate" && !certificateOn) continue;
     rows.push({
-      key: `front:${id}`,
+      key: `front:${section.id}`,
       kind: "front",
-      sectionId: id,
-      page,
-      label: (TOC_LABEL_OVERRIDES[id] ?? section.title).toUpperCase(),
+      sectionId: section.id,
+      label: (TOC_LABEL_OVERRIDES[section.id] ?? section.title).toUpperCase(),
     });
   }
 
@@ -245,7 +246,8 @@ export function paginateToc(rows: readonly TocRow[]): TocRow[][] {
 /* Page numbers                                                               */
 /* ------------------------------------------------------------------------- */
 
-function safeCount(value: number | undefined): number {
+/** A page count / page index that is always a whole number >= 1. */
+export function safeCount(value: number | undefined): number {
   return Math.max(1, Math.trunc(value ?? 1) || 1);
 }
 
@@ -288,7 +290,7 @@ export function backMatterPages(backIds: readonly string[], firstPage: number): 
 export function resolveTocPage(row: TocRow, sources: TocPageSources): string {
   switch (row.kind) {
     case "front":
-      return row.page ?? "";
+      return sources.frontPages[row.sectionId] ?? "";
     case "chapter":
       return String(sources.chapterStarts[row.sectionId] ?? "");
     case "section": {
@@ -303,21 +305,48 @@ export function resolveTocPage(row: TocRow, sources: TocPageSources): string {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Measuring heading pages in a live chapter editor                           */
+/* Measuring pages in a live chapter editor                                   */
 /* ------------------------------------------------------------------------- */
 
 /**
+ * PaginationPlus lays pages out with floated `.breaker` blocks; this returns
+ * the bottom edge of each, top to bottom.
+ */
+export function collectBreakerBottoms(view: EditorView): number[] {
+  return Array.from(view.dom.querySelectorAll<HTMLElement>(".breaker"))
+    .map((element) => element.getBoundingClientRect().bottom)
+    .sort((a, b) => a - b);
+}
+
+/** 1-based page of a line whose vertical middle is `lineMiddle`: one more than the breakers above it. */
+export function pageOfLine(breakerBottoms: readonly number[], lineMiddle: number): number {
+  let page = 1;
+  for (const bottom of breakerBottoms) {
+    if (bottom <= lineMiddle) page += 1;
+    else break;
+  }
+  return page;
+}
+
+/** Vertical middle of the line at a document position, or null when it is not rendered. */
+export function lineMiddleAt(view: EditorView, pos: number): number | null {
+  try {
+    const rect = view.coordsAtPos(pos, 1);
+    return (rect.top + rect.bottom) / 2;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Page (1-based, within the chapter) of every numbered section heading of the
- * open chapter. PaginationPlus lays pages out with floated `.breaker` blocks;
- * a line belongs to page n + 1 when it sits below the n-th breaker, so the
- * heading's text line (not its block box, which page-break floats do not
- * move) is compared with the breakers.
+ * open chapter. A line belongs to page n + 1 when it sits below the n-th
+ * breaker, so the heading's text line (not its block box, which page-break
+ * floats do not move) is compared with the breakers.
  */
 export function measureHeadingPages(editor: Editor, chapterNumber: number): Record<string, number> {
   const { view } = editor;
-  const breakerBottoms = Array.from(view.dom.querySelectorAll<HTMLElement>(".breaker"))
-    .map((element) => element.getBoundingClientRect().bottom)
-    .sort((a, b) => a - b);
+  const breakerBottoms = collectBreakerBottoms(view);
   const numberPattern = new RegExp(`^${chapterNumber}\\.\\d+$`);
   const pages: Record<string, number> = {};
 
@@ -330,19 +359,8 @@ export function measureHeadingPages(editor: Editor, chapterNumber: number): Reco
         : (LEADING_NUMBER.exec(node.textContent)?.[1] ?? "");
     if (!numberPattern.test(number)) return false;
 
-    let lineMiddle: number;
-    try {
-      const rect = view.coordsAtPos(pos + 1, 1);
-      lineMiddle = (rect.top + rect.bottom) / 2;
-    } catch {
-      return false; // heading is not rendered (yet): keep the previously saved page
-    }
-    let page = 1;
-    for (const bottom of breakerBottoms) {
-      if (bottom <= lineMiddle) page += 1;
-      else break;
-    }
-    pages[number] = page;
+    const lineMiddle = lineMiddleAt(view, pos + 1); // null: not rendered yet, keep the saved page
+    if (lineMiddle !== null) pages[number] = pageOfLine(breakerBottoms, lineMiddle);
     return false;
   });
   return pages;

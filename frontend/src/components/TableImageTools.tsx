@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { ImagePlus } from "lucide-react";
 import {
@@ -23,7 +23,9 @@ const PICKER_COLUMNS = 6;
 const IMAGE_WIDTHS = ["25%", "50%", "75%", "100%"];
 const HEADING_PREFERENCE_KEY = "siet-studio:table-heading";
 
-/** "Add table heading" defaults to on and is remembered in this browser. */
+/** A disabled tool must look disabled (the global stylesheet has no :disabled rule for tool buttons). */
+const DISABLED_STYLE: CSSProperties = { opacity: 0.4, cursor: "not-allowed" };
+
 function readHeadingPreference(): boolean {
   try {
     return window.localStorage.getItem(HEADING_PREFERENCE_KEY) !== "off";
@@ -60,13 +62,11 @@ function useToolState(editor: Editor | null) {
       imageWidth: (current?.getAttributes("image")?.width as string | undefined) ?? null,
       inImageCaption: Boolean(current && isInImageCaption(current)),
       hasImageCaption: Boolean(current && imageHasCaption(current)),
-      // Tables/images can only be inserted from an ordinary text block.
       canInsert: Boolean(current?.isEditable && (current.isActive("paragraph") || current.isActive("image"))),
     }),
   });
 }
 
-/** Toolbar buttons: insert a table (size picker) and insert an image (with optional caption). */
 export function TableImageButtons({ editor }: { editor: Editor | null }) {
   const state = useToolState(editor);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -116,11 +116,19 @@ export function TableImageButtons({ editor }: { editor: Editor | null }) {
   };
 
   const disabled = !editor || !state?.canInsert;
+  // Say why a tool is unavailable instead of leaving a button that silently does nothing.
+  const unavailableReason = !editor
+    ? "Open a chapter page to insert tables and images"
+    : !state?.canInsert
+      ? "Place the cursor in a paragraph to insert here"
+      : "";
+  const tableDisabled = disabled || Boolean(state?.inTable);
+  const tableTitle = unavailableReason || (state?.inTable ? "A table cannot be inserted inside a table" : "Insert table");
 
   return (
     <div className="toolbar-group media-tools">
       <div className="table-picker-anchor">
-        <button type="button" className={`tool-button ${pickerOpen ? "active" : ""}`} title="Insert table" aria-label="Insert table" disabled={disabled || state?.inTable} onClick={() => { setImageMenuOpen(false); setPickerOpen((open) => !open); }}>
+        <button type="button" className={`tool-button ${pickerOpen ? "active" : ""}`} style={tableDisabled ? DISABLED_STYLE : undefined} title={tableTitle} aria-label="Insert table" disabled={tableDisabled} onClick={() => { setImageMenuOpen(false); setPickerOpen((open) => !open); }}>
           <TableIcon />
         </button>
         {pickerOpen && (
@@ -155,7 +163,7 @@ export function TableImageButtons({ editor }: { editor: Editor | null }) {
       </div>
 
       <div className="table-picker-anchor">
-        <button type="button" className={`tool-button ${imageMenuOpen ? "active" : ""}`} title="Insert image" aria-label="Insert image" disabled={disabled} onClick={openImageMenu}>
+        <button type="button" className={`tool-button ${imageMenuOpen ? "active" : ""}`} style={disabled ? DISABLED_STYLE : undefined} title={unavailableReason || "Insert image"} aria-label="Insert image" disabled={disabled} onClick={openImageMenu}>
           <ImagePlus size={16} />
         </button>
         {imageMenuOpen && (
@@ -177,7 +185,6 @@ export function TableImageButtons({ editor }: { editor: Editor | null }) {
   );
 }
 
-/** Contextual bar shown only while the cursor is in a table / image caption or an image is selected. */
 export function TableImageContextBar({ editor }: { editor: Editor | null }) {
   const state = useToolState(editor);
   if (!editor || !state || (!state.inTable && !state.inHeading && !state.imageSelected && !state.inImageCaption)) return null;

@@ -10,6 +10,10 @@ import { convertPastedSections } from "@/lib/paste-sections";
 import { insertImageFile, isImageFile, tableImageExtensions } from "@/lib/editor-media";
 import { TableImageButtons, TableImageContextBar } from "@/components/TableImageTools";
 import { TocPage } from "@/components/TocPage";
+import { ListPage } from "@/components/ListPage";
+import { CHAPTER_LAYOUT_VERSION, buildDocumentSections, chapterCoverageText, initialChapterPageCounts, migrateDraftChapters, type DocumentKind, type Group, type SectionDef } from "@/lib/document-structure";
+import { ReferenceNumbering } from "@/lib/reference-numbering";
+import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages } from "@/lib/toc";
 import { PaginationPlus } from "tiptap-pagination-plus";
 import StarterKit from "@tiptap/starter-kit";
@@ -22,10 +26,10 @@ import {
   PanelRightClose, Redo2, ShieldCheck, Undo2, X,
 } from "lucide-react";
 
-type Group = "Front matter" | "Main content" | "Back matter";
-type Section = { id: string; label: string; title: string; group: Group; page: string; chapter?: string; guidance?: string };
+type Section = SectionDef;
 type Metadata = { projectTitle: string; documentLabel: string; studentName: string; rollNumber: string; supervisorName: string; department: string; batchYear: string; certification: string; certificatePage: string };
 
+/** Front matter and the References page. Each document type adds its own chapters (see document-structure.ts). */
 const baseSections: Section[] = [
   { id: "cover", label: "Cover page", title: "Project Synopsis", group: "Front matter", page: "i" },
   { id: "declaration", label: "Candidate's declaration", title: "Candidate's Declaration", group: "Front matter", page: "ii", guidance: "Filled in automatically from the cover page. To change the title, branch, student or supervisor details, edit them on the cover page." },
@@ -33,16 +37,10 @@ const baseSections: Section[] = [
   { id: "acknowledgements", label: "Acknowledgements", title: "Acknowledgements", group: "Front matter", page: "iii", guidance: "Maximum one page. Acknowledge people who contributed to completion of the B.Tech. work." },
   { id: "abstract", label: "Abstract", title: "Abstract", group: "Front matter", page: "iv", guidance: "Approximately 100–150 words. Summarise the project, objectives, findings and chapter coverage. Add up to 7 keywords. No figures or tables." },
   { id: "toc", label: "Table of contents", title: "Table of Contents", group: "Front matter", page: "v", guidance: "Generated automatically from the numbered section headings of every chapter. Page numbers follow the chapters' pagination and update as you edit. This page cannot be edited by hand." },
-  { id: "figures", label: "List of figures", title: "List of Figures", group: "Front matter", page: "vi", guidance: "Figure captions and final page numbers will be collected automatically after figure insertion and pagination are implemented." },
-  { id: "tables", label: "List of tables", title: "List of Tables", group: "Front matter", page: "vii", guidance: "Table captions and final page numbers will be collected automatically after table insertion and pagination are implemented." },
+  { id: "figures", label: "List of figures", title: "List of Figures", group: "Front matter", page: "vi", guidance: "Generated automatically from the figure captions in your chapters: each image with a caption is listed with its number, its name and its page. Page numbers update as you edit. This page cannot be edited by hand." },
+  { id: "tables", label: "List of tables", title: "List of Tables", group: "Front matter", page: "vii", guidance: "Generated automatically from the table headings in your chapters: each table with a heading is listed with its number, its name and its page. Page numbers update as you edit. This page cannot be edited by hand." },
   { id: "abbreviations", label: "Abbreviations", title: "Abbreviations", group: "Front matter", page: "viii", guidance: "List abbreviations without numbering or bullets, as specified in the SIET reference." },
-  { id: "chapter1", label: "Introduction", title: "Introduction", group: "Main content", page: "1", chapter: "Chapter 1", guidance: "Introduce the project context, background, problem, objectives, scope and significance." },
-  { id: "chapter2", label: "Literature review", title: "Literature Review", group: "Main content", page: "2", chapter: "Chapter 2", guidance: "Critically analyse relevant past work, including strengths, limitations, methods, findings and gaps." },
-  { id: "chapter3", label: "Proposed methodology", title: "Proposed Methodology", group: "Main content", page: "3", chapter: "Chapter 3", guidance: "Explain the approach, project design, data collection, analysis techniques, tools and limitations." },
-  { id: "chapter4", label: "Results & discussion", title: "Result Discussion/Analysis", group: "Main content", page: "4", chapter: "Chapter 4", guidance: "Interpret results, compare with existing literature where applicable, and explain their implications." },
-  { id: "chapter5", label: "Conclusions & future work", title: "Conclusions and Scope for Future Work", group: "Main content", page: "5", chapter: "Chapter 5", guidance: "Summarise key contributions and propose realistic directions for future work." },
-  { id: "references", label: "References", title: "References", group: "Back matter", page: "R", guidance: "Add complete references for journal articles, books, DOI-based articles and internet material." },
-  { id: "publications", label: "Publications based on project", title: "Publications Based on the Project", group: "Back matter", page: "P", guidance: "Optional section. Add publications arising from the project, if applicable." },
+
 ];
 
 const defaultMetadata: Metadata = {
@@ -61,13 +59,7 @@ const starterContent: Record<string, string> = {
   declaration: `<p>I hereby certify that the work which is being presented in the project entitled <strong>[TITLE OF B.TECH. PROJECT]</strong> in partial fulfilment of the requirements for the award of the degree of <strong>BACHELOR OF TECHNOLOGY</strong> and submitted in the Department of <strong>[NAME OF THE DEPARTMENT]</strong>, is an authentic record of my own work under the supervision of <strong>[NAME AND DESIGNATION OF SUPERVISOR]</strong>.</p><p>The matter presented in this project has not been submitted by me/anyone for the award of any other degree of this or any other institute.</p><p><strong>Student signature:</strong> [Student name and university roll number]</p><p><strong>Supervisor signature:</strong> [Supervisor name]</p>`,
   abstract: "<p>Write your abstract here (approximately 100–150 words).</p><p><strong>Keywords:</strong> [Enter up to 7 keywords]</p>",
   abbreviations: "<p>WWW: World Wide Web</p>",
-  chapter1: "<p></p>",
-  chapter2: "<p></p>",
-  chapter3: "<p></p>",
-  chapter4: "<p></p>",
-  chapter5: "<p></p>",
-  references: "<p>[1] Add your first reference here.</p><p>[2] Add your second reference here.</p>",
-  publications: "<p>[Add publication details here, if applicable.]</p>",
+  references: "<p>Add your first reference here.</p><p>Add your second reference here.</p>",
 };
 
 const BRANCH_SMALL_WORDS = new Set(["and", "of", "in", "for", "the", "&"]);
@@ -302,13 +294,24 @@ function toRoman(n: number): string {
   return out;
 }
 
-function numberSections(list: Section[], certificateOn: boolean): Section[] {
+/** Front-matter pages that carry no page number and do not use up a roman numeral (add e.g. "abstract" here if your template leaves it unnumbered). */
+const UNNUMBERED_FRONT_MATTER_IDS: readonly string[] = ["toc"];
+
+
+/**
+ * Roman page numbers of the front matter. `pageCounts` gives the number of
+ * pages of sections that can run longer than one (the generated lists), so the
+ * pages after them are numbered correctly.
+ */
+function numberSections(list: Section[], certificateOn: boolean, pageCounts: Readonly<Record<string, number>> = {}): Section[] {
   let roman = 0;
   return list.map((s) => {
     if (s.group !== "Front matter") return s;
-    if (s.id === "certificate" && !certificateOn) return { ...s, page: "—" };
-    roman += 1;
-    return { ...s, page: toRoman(roman) };
+    if ((s.id === "certificate" && !certificateOn) || UNNUMBERED_FRONT_MATTER_IDS.includes(s.id)) return { ...s, page: "—" };
+    const count = Math.max(1, Math.trunc(pageCounts[s.id] ?? 1) || 1);
+    const first = roman + 1;
+    roman += count;
+    return { ...s, page: count > 1 ? `${toRoman(first)}–${toRoman(roman)}` : toRoman(first) };
   });
 }
 
@@ -677,8 +680,6 @@ function parseGeneratedAbstract(raw: string): AbstractContent {
   return { body, keywords };
 }
 
-const DEFAULT_ABSTRACT_CHAPTER_COVERAGE =
-  "Chapter 1 introduces the project and its objectives; Chapter 2 reviews related literature; Chapter 3 presents the proposed methodology; Chapter 4 discusses results and analysis; and Chapter 5 concludes the work and outlines future scope.";
 
 function AbstractPage({
   metadata,
@@ -686,12 +687,15 @@ function AbstractPage({
   onChange,
   briefValue,
   onBriefChange,
+  defaultChapterCoverage,
 }: {
   metadata: Metadata;
   value: string;
   onChange: (v: string) => void;
   briefValue: string;
   onBriefChange: (v: string) => void;
+  /** Used when the "Chapter coverage" box is left blank: describes this document's own chapters. */
+  defaultChapterCoverage: string;
 }) {
   const content = parseAbstractContent(value);
   const brief = parseAbstractBrief(briefValue);
@@ -717,7 +721,7 @@ function AbstractPage({
         approach: brief.approach,
         tools: brief.tools,
         results: brief.results,
-        chapters: brief.chapters.trim() || DEFAULT_ABSTRACT_CHAPTER_COVERAGE,
+        chapters: brief.chapters.trim() || defaultChapterCoverage,
       });
       const generated = parseGeneratedAbstract(raw);
       if (!generated.body || !generated.keywords) {
@@ -766,8 +770,8 @@ function AbstractPage({
               <textarea rows={2} maxLength={800} value={brief.results} onChange={(e) => updateBrief("results", e.target.value)} placeholder="What was completed or observed? Avoid unsupported numbers." />
             </label>
             <label className="ack-ai-field abstract-ai-full">
-              <span>Chapter coverage <em>(optional; defaults to the five chapters in this document)</em></span>
-              <textarea rows={2} maxLength={600} value={brief.chapters} onChange={(e) => updateBrief("chapters", e.target.value)} placeholder="Leave blank to use the existing Chapter 1–5 structure." />
+              <span>Chapter coverage <em>(optional; defaults to the chapters of this document)</em></span>
+              <textarea rows={2} maxLength={600} value={brief.chapters} onChange={(e) => updateBrief("chapters", e.target.value)} placeholder="Leave blank to use this document's chapter structure." />
             </label>
           </div>
           <p className="ack-ai-note">
@@ -834,6 +838,20 @@ const SIET_PAGE = {
   bottom: 96,
   left: 144,
 };
+
+/**
+ * A table (or image) taller than one page can never fit between two page breaks: the browser keeps
+ * pushing it below each new break, PaginationPlus keeps adding pages for it, and the page count never
+ * settles (holding Enter in a table cell ran it to hundreds of pages). So a table's body is capped to what
+ * fits on one page, with room for its heading, and scrolls inside when it is longer; images are capped the same way.
+ */
+const SIET_PAGE_CONTENT_HEIGHT = SIET_PAGE.height - SIET_PAGE.top - SIET_PAGE.bottom;
+const SIET_TABLE_FIGURE_RESERVE = 80; // heading line, its gap and the gaps around the table, plus a safety margin
+const SIET_IMAGE_FIGURE_RESERVE = 100; // image margins, caption line and its gap, figure gaps, plus a safety margin
+const SIET_PAGE_FIT_CSS = [
+  `.siet-paginated-shell .document-prose .tableWrapper{max-height:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_TABLE_FIGURE_RESERVE)}px;overflow-y:auto;overscroll-behavior:contain}`,
+  `.siet-paginated-shell .document-prose img{max-height:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_IMAGE_FIGURE_RESERVE)}px}`,
+].join("\n");
 
 const SietChapterDocumentHeader = TiptapNode.create({
   name: "sietChapterDocumentHeader",
@@ -1217,7 +1235,7 @@ function removeEmptyDefaultChapterSections(sectionId: string, html: string): str
   return /<(?:p|h2|ul|ol)\b/i.test(result) ? result : `${result}<p></p>`;
 }
 
-function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, onPageCount, onHeadingPages, pageStart = 1 }: { section: Section; content: string; onChange: (v: string) => void; onEditor: (v: Editor | null) => void; enableSectionBuilder: boolean; onPageCount: (sectionId: string, count: number) => void; onHeadingPages: (sectionId: string, pages: Record<string, number>) => void; pageStart?: number }) {
+function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, onPageCount, onHeadingPages, pageStart = 1 }: { section: Section; content: string; onChange: (v: string) => void; onEditor: React.Dispatch<React.SetStateAction<Editor | null>>; enableSectionBuilder: boolean; onPageCount: (sectionId: string, count: number) => void; onHeadingPages: (sectionId: string, pages: Record<string, number>) => void; pageStart?: number }) {
   const rawInitialContent = removeLegacyManualPageBreaks(content || starterContent[section.id] || "<p></p>");
   const cleanedInitialContent = removeEmptyDefaultChapterSections(
     section.id,
@@ -1257,6 +1275,8 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
       }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       ...tableImageExtensions,
+      // References / Bibliography: every entry gets its own boxed number, [1], [2], ...
+      ...(section.id === "references" ? [ReferenceNumbering] : []),
       ...(paginatedChapter ? [
         SietChapterDocumentHeader,
         PaginationPlus.configure({
@@ -1287,7 +1307,6 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
       onEditor(current);
       if (initialEditorContent !== rawInitialContent) onChange(current.getHTML());
     },
-    onDestroy: () => onEditor(null),
     editorProps: {
       attributes: { class: "tiptap document-prose", spellcheck: "true" },
       // Pasted text that contains section headings ("1.1 Background", "## Scope",
@@ -1405,7 +1424,14 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
     },
   }, [section.id, paginatedChapter]);
 
-  useEffect(() => { onEditor(editor); }, [editor, onEditor]);
+  // Tell the toolbar which editor is live. When another chapter opens, this chapter's editor is destroyed a moment
+  // AFTER the new one registered, so it may only clear the registration while it is still its own; a plain
+  // onDestroy => null wiped the new chapter's editor and left the toolbar dead.
+  useEffect(() => {
+    if (!editor) return undefined;
+    onEditor(editor);
+    return () => onEditor((current) => (current === editor ? null : current));
+  }, [editor, onEditor]);
 
   // Page numbering is continuous across chapters. PaginationPlus increments
   // its footer counter for each generated page; reset it to the chapter start.
@@ -1428,9 +1454,10 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
         const footerCount = editor.view.dom.querySelectorAll<HTMLElement>(".rm-page-footer").length;
         const pageCount = pageSurfaceCount || footerCount || 1;
         onPageCount(section.id, Math.max(1, pageCount));
-        // Page of every numbered section heading, for the table of contents.
+        // Page of every numbered section heading, figure caption and table heading, for the
+        // table of contents and the lists of figures / tables.
         const chapterNumber = Number(/\d+/.exec(section.chapter ?? "")?.[0] ?? 0);
-        if (chapterNumber > 0) onHeadingPages(section.id, measureHeadingPages(editor, chapterNumber));
+        if (chapterNumber > 0) onHeadingPages(section.id, { ...measureHeadingPages(editor, chapterNumber), ...measureCaptionPages(editor) });
       });
     };
     const mutationObserver = new MutationObserver(report);
@@ -1725,6 +1752,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
   return <div className="content-page-wrap">
     {section.guidance && <div className="editor-guidance"><CircleHelp size={14} /><span>{section.guidance}</span></div>}
     <div className={`a4-page content-page${paginatedChapter ? " siet-paginated-shell" : ""}`} ref={pageRef}>
+      {paginatedChapter && <style>{SIET_PAGE_FIT_CSS}</style>}
       {!paginatedChapter && section.chapter && <div className="chapter-label">{section.chapter}</div>}
       {!paginatedChapter && <h1 className="paper-section-title">{section.title}</h1>}
 {enableSectionBuilder && chapterNumber !== null && chapterNumber > 0 ? (
@@ -1787,11 +1815,13 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
 // SIET_CHAPTER_SECTION_BUILDER_V1
 // SIET_MAIN_CONTENT_REFINEMENT_V1
 
-function ToolButton({ title, onClick, active, children }: { title: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
-  return <button type="button" className={`tool-button ${active ? "active" : ""}`} title={title} aria-label={title} onClick={onClick}>{children}</button>;
+/** A disabled tool must look disabled (the global stylesheet has no :disabled rule for tool buttons). */
+const DISABLED_TOOL_STYLE: React.CSSProperties = { opacity: 0.4, cursor: "not-allowed" };
+
+function ToolButton({ title, onClick, active, disabled, children }: { title: string; onClick: () => void; active?: boolean; disabled?: boolean; children: React.ReactNode }) {
+  return <button type="button" className={`tool-button ${active ? "active" : ""}`} style={disabled ? DISABLED_TOOL_STYLE : undefined} title={disabled ? `${title} (open a chapter page to format text)` : title} aria-label={title} disabled={disabled} onClick={onClick}>{children}</button>;
 }
 
-type DocumentKind = "project-report" | "seminar-report" | "synopsis" | "practical-file";
 
 type DocumentChoice = {
   id: DocumentKind;
@@ -1923,7 +1953,7 @@ export default function Home() {
   const [selectedDocument, setSelectedDocument] = useState<DocumentKind | null>(null);
   const [metadata, setMetadata] = useState(defaultMetadata);
   const [contentMap, setContentMap] = useState<Record<string, string>>({});
-  const [chapterPageCounts, setChapterPageCounts] = useState<Record<string, number>>({ chapter1: 1, chapter2: 1, chapter3: 1, chapter4: 1, chapter5: 1 });
+  const [chapterPageCounts, setChapterPageCounts] = useState<Record<string, number>>({});
   const [headingPages, setHeadingPages] = useState<HeadingPages>({});
   const [editor, setEditor] = useState<Editor | null>(null);
   const workspaceHistoryActive = useRef(false);
@@ -1954,12 +1984,21 @@ export default function Home() {
   const [showInspector, setShowInspector] = useState(true);
   const [certImage, setCertImage] = useState("");
   const certificateOn = selectedDocument === "seminar-report" || (selectedDocument === "practical-file" && metadata.certificatePage !== "off");
+  // How many figures / tables are listed. The lists can run past one page, which moves the pages after them,
+  // so these are needed for the numbering even while another page is open (chapters are parsed only when they change).
+  const documentChapters = useMemo(
+    () => (selectedDocument ? buildDocumentSections(selectedDocument, baseSections).filter((section) => section.group === "Main content") : []),
+    [selectedDocument],
+  );
+  const figureRowCount = useMemo(() => countListRows("figures", documentChapters, contentMap), [documentChapters, contentMap]);
+  const tableRowCount = useMemo(() => countListRows("tables", documentChapters, contentMap), [documentChapters, contentMap]);
   const sections = useMemo(() => {
     const numbered = numberSections(
-      baseSections.filter((section) =>
+      (selectedDocument ? buildDocumentSections(selectedDocument, baseSections) : baseSections).filter((section) =>
         section.id !== "certificate" || selectedDocument === "seminar-report" || selectedDocument === "practical-file"
       ),
-      certificateOn
+      certificateOn,
+      { figures: listPageCount(figureRowCount), tables: listPageCount(tableRowCount) }
     ).map((section) => {
       if (section.id === "cover" && selectedDocument) return { ...section, title: DOCUMENT_TITLES[selectedDocument] };
       if (section.id === "certificate" && selectedDocument === "seminar-report") {
@@ -1977,7 +2016,7 @@ export default function Home() {
       nextMainPage = end + 1;
       return { ...section, page: count > 1 ? `${start}–${end}` : String(start) };
     });
-  }, [certificateOn, selectedDocument, chapterPageCounts]);
+  }, [certificateOn, selectedDocument, chapterPageCounts, figureRowCount, tableRowCount]);
   const activeSectionList = sections.filter((s) => s.id !== "certificate" || certificateOn);
   useEffect(() => {
     if (!selectedDocument) {
@@ -1990,14 +2029,25 @@ export default function Home() {
     setActiveId("cover");
     setMetadata({ ...defaultMetadata, documentLabel: DOCUMENT_TITLES[selectedDocument] });
     setContentMap({});
-    setChapterPageCounts({ chapter1: 1, chapter2: 1, chapter3: 1, chapter4: 1, chapter5: 1 });
+    setChapterPageCounts(initialChapterPageCounts(selectedDocument));
     setHeadingPages({});
     setCertImage("");
 
     try {
       const raw = localStorage.getItem(draftStorageKey(selectedDocument));
       if (raw) {
-        const data = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        // A draft saved under the original five-chapter layout is carried over to this document's current chapters.
+        const data = parsed.chapterLayout === CHAPTER_LAYOUT_VERSION
+          ? parsed
+          : {
+              ...parsed,
+              ...migrateDraftChapters(selectedDocument, {
+                contentMap: parsed.contentMap ?? {},
+                chapterPageCounts: parsed.chapterPageCounts ?? {},
+                headingPages: parsed.headingPages ?? {},
+              }),
+            };
         if (data.metadata) {
           setMetadata({
             ...defaultMetadata,
@@ -2078,18 +2128,30 @@ export default function Home() {
   const tocSources = useMemo(() => {
     const chapterIds = sections.filter((section) => section.group === "Main content" && section.chapter).map((section) => section.id);
     const backIds = sections.filter((section) => section.group === "Back matter").map((section) => section.id);
+    const frontPages = Object.fromEntries(
+      sections.filter((section) => section.group === "Front matter").map((section) => [section.id, section.page.split("–")[0]]),
+    );
     return {
+      frontPages,
       chapterStarts: chapterStartPages(chapterIds, chapterPageCounts),
       headingPages,
       backPages: backMatterPages(backIds, totalChapterPages(chapterIds, chapterPageCounts) + 1),
     };
   }, [sections, chapterPageCounts, headingPages]);
-  const isLetter = activeId === "cover" || activeId === "declaration" || activeId === "certificate" || activeId === "acknowledgements" || activeId === "abstract" || activeId === "toc";
+  // The List of Figures / List of Tables: built only while one of them is open.
+  const listKind: ListKind | null = activeId === "figures" ? "figures" : activeId === "tables" ? "tables" : null;
+  const listPages = useMemo(
+    () => (listKind ? paginateList(buildListRows(listKind, { sections, contentMap })) : []),
+    [listKind, sections, contentMap],
+  );
+  const isLetter = activeId === "cover" || activeId === "declaration" || activeId === "certificate" || activeId === "acknowledgements" || activeId === "abstract" || activeId === "toc" || activeId === "figures" || activeId === "tables";
   const started = activeSectionList.filter((s) =>
     s.id === "certificate" ? Boolean(certImage) :
     s.id === "cover" || s.id === "declaration" ? (Object.keys(metadata) as Array<keyof Metadata>).some((key) => key !== "documentLabel" && metadata[key] !== defaultMetadata[key]) :
     s.id === "abstract" ? hasAbstractContent(contentMap.abstract ?? "") :
     s.id === "toc" ? Object.values(headingPages).some((pages) => Object.keys(pages).length > 0) :
+    s.id === "figures" ? figureRowCount > 0 :
+    s.id === "tables" ? tableRowCount > 0 :
     Boolean((contentMap[s.id] ?? "").replace(CHAPTER_HEADER_HTML_PATTERN, "").replace(/<[^>]*>/g, "").trim()) || /<(?:img|table)\b/i.test(contentMap[s.id] ?? "")
   ).length;
 
@@ -2098,7 +2160,7 @@ export default function Home() {
     setSaveState("Saving...");
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify({ metadata, contentMap, chapterPageCounts, headingPages }));
+        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify({ metadata, contentMap, chapterPageCounts, headingPages, chapterLayout: CHAPTER_LAYOUT_VERSION }));
         setSaveState("Saved locally");
       } catch {
         setSaveState("Could not save locally");
@@ -2139,16 +2201,16 @@ export default function Home() {
     </aside>
 
     <section className="workspace">
-      <header className="topbar"><div className="breadcrumbs"><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled title="DOCX/PDF export is the next milestone"><ArrowDownToLine size={15} /> Export</button><button className="inspector-toggle" type="button" title="Toggle page settings" onClick={() => setShowInspector((v) => !v)}><PanelRightClose size={16} /></button></div></header>
+      <header className="topbar"><div className="breadcrumbs"><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled title="DOCX/PDF export is the next milestone"><ArrowDownToLine size={15} /> Export</button><button className="inspector-toggle" type="button" title="Toggle page settings" onClick={() => setShowInspector((v) => !v)}><PanelRightClose size={16} /></button></div></header>
       <div className="editor-toolbar">
         <div className="toolbar-group"><span className="style-select locked-style-label"><LockKeyhole size={11} /> SIET text styles</span><span className="font-select">Times New Roman</span><span className="size-select">12 pt</span></div>
-        <div className="toolbar-divider" /><div className="toolbar-group"><ToolButton title="Bold" active={editor?.isActive("bold")} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={15} /></ToolButton><ToolButton title="Italic" active={editor?.isActive("italic")} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolButton><ToolButton title="Bullet list" active={editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={16} /></ToolButton><ToolButton title="Numbered list" active={editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton></div>
+        <div className="toolbar-divider" /><div className="toolbar-group"><ToolButton title="Bold" disabled={!editor} active={editor?.isActive("bold")} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={15} /></ToolButton><ToolButton title="Italic" disabled={!editor} active={editor?.isActive("italic")} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolButton><ToolButton title="Bullet list" disabled={!editor} active={editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={16} /></ToolButton><ToolButton title="Numbered list" disabled={!editor} active={editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton></div>
         <div className="toolbar-divider" /><TableImageButtons editor={editor} />
-        <div className="toolbar-spacer" /><div className="locked-format"><LockKeyhole size={12} /> Justified · 1.5 line spacing</div>
+        <div className="toolbar-spacer" /><div className="locked-format"><LockKeyhole size={12} /> {editor ? "Justified · 1.5 line spacing" : "Text formatting is available on chapter pages"}</div>
       </div>
       <TableImageContextBar editor={editor} />
       <div className="canvas-scroll"><div className="canvas-heading"><div><span className="eyebrow">EDITING {DOCUMENT_TITLES[selectedDocument].toUpperCase()}</span><h1>{activeSection.chapter ? `${activeSection.chapter}: ${activeSection.title}` : activeSection.title}</h1></div><div className="page-counter"><span>PAGE</span><strong>{activeSection.page}</strong><span>OF {activeSection.group === "Main content" ? totalMainPages : activeSectionList.length}</span></div></div>
-        <div className="page-stage">{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={selectedDocument === "project-report" || selectedDocument === "synopsis" ? "required" : selectedDocument === "seminar-report" ? "hidden" : "optional"} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} /> : activeId === "toc" ? <TocPage pages={tocPages} sources={tocSources} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} onHeadingPages={updateHeadingPages} pageStart={activeChapterPageStart} />}</div>
+        <div className="page-stage">{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={selectedDocument === "project-report" || selectedDocument === "synopsis" ? "required" : selectedDocument === "seminar-report" ? "hidden" : "optional"} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} defaultChapterCoverage={chapterCoverageText(selectedDocument)} /> : activeId === "toc" ? <TocPage pages={tocPages} sources={tocSources} /> : listKind ? <ListPage kind={listKind} pages={listPages} sources={tocSources} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} onHeadingPages={updateHeadingPages} pageStart={activeChapterPageStart} />}</div>
         <div className="canvas-footer"><span><ShieldCheck size={13} /> Template structure preset</span><span>{isLetter ? "US Letter · Portrait" : "A4 · Portrait"}</span><span>100% zoom</span></div>
       </div>
     </section>
