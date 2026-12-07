@@ -1,5 +1,15 @@
 # SIET DocStudio
 
+<p>
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white">
+  <img alt="React" src="https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white">
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white">
+  <img alt="TipTap" src="https://img.shields.io/badge/TipTap-111111?style=for-the-badge&logo=tiptap&logoColor=white">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white">
+</p>
+
 A browser workspace for B.Tech. documents at the State Institute of Engineering and Technology, Nilokheri. Pages follow the institute layout: cover, declaration, certificate, acknowledgements, abstract, table of contents, lists of figures and tables, abbreviations, chapters, and references.
 
 Drafts stay in the browser. A finished document downloads as a PDF.
@@ -80,5 +90,17 @@ Each draft is stored in `localStorage` on the machine where it was written. Writ
 
 ## Contributors
 
-- [Ishaan Pal](https://github.com/ishaan-pal)
-- Grok
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/ishaan-pal">
+        <img src="https://github.com/ishaan-pal.png?size=100" width="80" height="80" alt="Ishaan Pal"/><br/>
+        <sub><b>Ishaan Pal</b></sub>
+      </a>
+    </td>
+    <td align="center">
+      <img src="https://ui-avatars.com/api/?name=Grok&size=100&background=111111&color=ffffff&bold=true&format=png" width="80" height="80" alt="Grok"/><br/>
+      <sub><b>Grok</b></sub>
+    </td>
+  </tr>
+</table>
