@@ -11,6 +11,8 @@ next-env.d.ts
 
 .env
 .env.*
+!.env.example
+!**/.env.example
 *.pem
 *.log
 .DS_Store

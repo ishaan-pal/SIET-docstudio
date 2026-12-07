@@ -1,26 +1,84 @@
 # SIET DocStudio
 
-A template-aware document editor for SIET Nilokheri academic documents.
+A browser workspace for B.Tech. documents at the State Institute of Engineering and Technology, Nilokheri. Pages follow the institute layout: cover, declaration, certificate, acknowledgements, abstract, table of contents, lists of figures and tables, abbreviations, chapters, and references.
 
-## Structure
+Drafts stay in the browser. A finished document downloads as a PDF.
 
-- `backend/`: FastAPI, managed with uv; document generation will live here.
-- `frontend/`: Next.js + TypeScript + Tailwind; editing workspace will live here.
+## Document types
 
-## Start development
+| Type | Contents |
+| --- | --- |
+| Project report | Front matter, seven technical chapters, and references |
+| Seminar report | The same chapter outline, with a required certificate page |
+| Project synopsis | SIET cover and declaration, four chapters, and a bibliography |
+| Practical file | A shorter five-chapter outline for practical work |
 
-Terminal 1:
+Page numbers, the table of contents, and the lists of figures and tables are filled in from the document as you edit.
 
-```bash
-cd backend
-uv run fastapi dev app/main.py
-```
+## In the editor
 
-Terminal 2:
+- A4 pages, SIET front matter, numbered chapters, and automatic reference numbers
+- Rich text, tables, and figures; certificate scans can be rotated and cropped
+- Section guidance for length, tone, and what belongs on the page
+- Optional writing help for the acknowledgement and the abstract
+
+Writing help calls [Groq](https://groq.com) from the Next.js server. The API key stays on the server. The editor runs without it.
+
+## Requirements
+
+- [Node.js](https://nodejs.org) 20.9 or newer
+- [pnpm](https://pnpm.io) 12, the version pinned in `frontend/package.json`
+- [Python](https://www.python.org) 3.12 and [uv](https://docs.astral.sh/uv/), only if you run the API
+
+## Run locally
 
 ```bash
 cd frontend
+corepack enable
+pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3000. Backend API docs: http://127.0.0.1:8000/docs.
+Open [http://localhost:3000](http://localhost:3000).
+
+Editing and PDF export run in the browser. The API is optional: it serves a health check and the document metadata schema.
+
+```bash
+cd backend
+uv sync
+uv run fastapi dev app/main.py
+```
+
+Health check: [http://127.0.0.1:8000/api/health](http://127.0.0.1:8000/api/health). Interactive docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+
+## Writing help
+
+Copy the example environment file, set a Groq key and model, and restart `pnpm dev`:
+
+```bash
+cp frontend/.env.example frontend/.env.local
+```
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `GROQ_API_KEY` | yes | Server-side Groq key |
+| `GROQ_MODEL` | yes | Model id, for example `llama-3.3-70b-versatile` |
+| `GROQ_API_URL` | no | Chat completions URL. Defaults to Groq’s OpenAI-compatible endpoint |
+| `GROQ_TIMEOUT_MS` | no | Request timeout in milliseconds. Default `25000` |
+| `GROQ_REASONING_EFFORT` | no | Forwarded when the model supports it |
+
+`.env.local` is ignored by git. `.env.example` lists the variable names with empty values.
+
+## Layout
+
+```
+frontend/   Next.js editor, PDF export, and the writing-help route
+backend/    FastAPI service
+```
+
+Each draft is stored in `localStorage` on the machine where it was written. Writing help is the only network call from the editor: it sends the fields for that page to Groq.
+
+## Contributors
+
+- [Ishaan Pal](https://github.com/ishaan-pal)
+- Grok
