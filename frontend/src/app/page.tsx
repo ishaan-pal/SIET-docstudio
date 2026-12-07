@@ -12,7 +12,7 @@ import { insertImageFile, isImageFile, tableImageExtensions } from "@/lib/editor
 import { TableImageButtons, TableImageContextBar } from "@/components/TableImageTools";
 import { TocPage } from "@/components/TocPage";
 import { ListPage } from "@/components/ListPage";
-import { CHAPTER_LAYOUT_VERSION, buildDocumentSections, chapterCoverageText, initialChapterPageCounts, migrateDraftChapters, type DocumentKind, type Group, type SectionDef } from "@/lib/document-structure";
+import { CHAPTER_LAYOUT_VERSION, DOCUMENT_CHAPTERS, buildDocumentSections, chapterCoverageText, initialChapterPageCounts, migrateDraftChapters, type DocumentKind, type Group, type SectionDef } from "@/lib/document-structure";
 import { ReferenceNumbering } from "@/lib/reference-numbering";
 import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind, type ListRow } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages, type TocPageSources, type TocRow } from "@/lib/toc";
@@ -25,7 +25,7 @@ import {
   ArrowDownToLine, ArrowLeft,
   Bold, BookOpen, Check, ChevronRight, CircleHelp, FileText,
   Italic, List, ListOrdered, LockKeyhole, MoreHorizontal,
-  PanelRightClose, Redo2, ShieldCheck, Undo2, X,
+  PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, ShieldCheck, Undo2, X,
 } from "lucide-react";
 
 type Section = SectionDef;
@@ -848,10 +848,14 @@ const SIET_PAGE = {
  * fits on one page, with room for its heading, and scrolls inside when it is longer; images are capped the same way.
  */
 const SIET_PAGE_CONTENT_HEIGHT = SIET_PAGE.height - SIET_PAGE.top - SIET_PAGE.bottom;
-const SIET_TABLE_FIGURE_RESERVE = 80; // heading line, its gap and the gaps around the table, plus a safety margin
-const SIET_IMAGE_FIGURE_RESERVE = 100; // image margins, caption line and its gap, figure gaps, plus a safety margin
+const SIET_TABLE_FIGURE_RESERVE = 80; // only for tables with merged rows, which keep the one-page cap
+const SIET_TABLE_ROW_RESERVE = 48; // a row's borders/margins + rounding: a row must always fit between two page breaks
+const SIET_IMAGE_FIGURE_RESERVE = 100;
 const SIET_PAGE_FIT_CSS = [
-  `.siet-paginated-shell .document-prose .tableWrapper{max-height:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_TABLE_FIGURE_RESERVE)}px;overflow-y:auto;overscroll-behavior:contain}`,
+  // Tables are split row by row (see globals.css); a single row is capped to less than one page.
+  `.siet-paginated-shell{--siet-table-row-cap:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_TABLE_ROW_RESERVE)}px}`,
+  // Tables with vertically merged cells (rowspan) cannot be split by row: they keep the old cap and scroll.
+  `.siet-paginated-shell .document-prose .tableWrapper:has([rowspan]:not([rowspan="1"])){max-height:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_TABLE_FIGURE_RESERVE)}px;overflow-y:auto;overscroll-behavior:contain}`,
   `.siet-paginated-shell .document-prose img{max-height:${Math.floor(SIET_PAGE_CONTENT_HEIGHT - SIET_IMAGE_FIGURE_RESERVE)}px}`,
 ].join("\n");
 
@@ -1950,9 +1954,148 @@ const DOCUMENT_TITLES: Record<DocumentKind, string> = {
   "practical-file": "Practical File",
 };
 
+/* Hero typewriter lines. Module-level so the array identity is stable. */
+const HERO_LINES: readonly string[] = [
+  "File phir se reject ho gayi?",
+  "To aa hi gaye tum...",
+  "Practicals ki date paas aa gayi?",
+  "Synopsis kal submit karna hai.",
+  "Margin 1.5 inch tha ya 1 inch?",
+  "Supervisor bole: bas ek chhota sa change.",
+];
+
+/** Types a line, pauses, backspaces (faster), moves to the next line, loops. Static first line under prefers-reduced-motion. */
+function useTypewriter(lines: readonly string[]) {
+  const [text, setText] = useState("");
+  const [idle, setIdle] = useState(true);
+  const [still, setStill] = useState(false);
+
+  useEffect(() => {
+    let timer = 0;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      timer = window.setTimeout(() => { setStill(true); setText(lines[0]); }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    let line = 0;
+    let count = 0;
+    let forward = true;
+    const step = () => {
+      const full = lines[line];
+      let delay: number;
+      if (forward) {
+        count += 1;
+        setText(full.slice(0, count));
+        setIdle(false);
+        if (count >= full.length) { forward = false; setIdle(true); delay = 1900; }
+        else delay = /[ .,?:]/.test(full[count - 1]) ? 90 + Math.random() * 60 : 46 + Math.random() * 52;
+      } else {
+        count -= 1;
+        setText(full.slice(0, count));
+        setIdle(false);
+        if (count <= 0) { forward = true; line = (line + 1) % lines.length; setIdle(true); delay = 450; }
+        else delay = 22;
+      }
+      timer = window.setTimeout(step, delay);
+    };
+    timer = window.setTimeout(step, 700);
+    return () => window.clearTimeout(timer);
+  }, [lines]);
+
+  return { text, idle, still };
+}
+
+type SheetPart = { c: string; w?: string; t?: string; ctr?: boolean; auto?: boolean };
+
+/** What each document type's first page looks like in the hero preview. */
+const SHEETS: Record<DocumentKind, { page: string; parts: SheetPart[] }> = {
+  "project-report": {
+    page: "1",
+    parts: [
+      { c: "tag", t: "CHAPTER 1" }, { c: "h", w: "58%" },
+      { c: "ln" }, { c: "ln", w: "96%" }, { c: "ln" }, { c: "ln", w: "70%" },
+      { c: "fig" },
+      { c: "ln" }, { c: "ln", w: "88%" }, { c: "ln ac", w: "46%" },
+    ],
+  },
+  "seminar-report": {
+    page: "",
+    parts: [
+      { c: "logo" },
+      { c: "h", w: "72%", ctr: true }, { c: "h", w: "48%", ctr: true },
+      { c: "ln", w: "58%", ctr: true },
+      { c: "tag", t: "SEMINAR REPORT", ctr: true },
+      { c: "ln", w: "40%", ctr: true, auto: true }, { c: "ln", w: "54%", ctr: true },
+    ],
+  },
+  synopsis: {
+    page: "iv",
+    parts: [
+      { c: "tag", t: "ABSTRACT" }, { c: "h", w: "40%" },
+      { c: "ln" }, { c: "ln", w: "94%" }, { c: "ln" }, { c: "ln", w: "82%" }, { c: "ln" }, { c: "ln", w: "90%" }, { c: "ln ac", w: "60%" },
+      { c: "sign", w: "34%", auto: true },
+    ],
+  },
+  "practical-file": {
+    page: "1",
+    parts: [
+      { c: "tag", t: "EXPERIMENT 1" }, { c: "h", w: "52%" },
+      { c: "tag", t: "AIM" }, { c: "ln" }, { c: "ln", w: "78%" },
+      { c: "row head" }, { c: "row" }, { c: "row" }, { c: "row" },
+    ],
+  },
+};
+
 function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void }) {
+  const { text, idle, still } = useTypewriter(HERO_LINES);
+  const [preview, setPreview] = useState<DocumentKind>("project-report");
+  const revealRef = useRef<HTMLDivElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
+  const frame = useRef(0);
+
+  // Keys 1-4 open the matching document (plain digits only, no modifiers).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const choice = DOCUMENT_CHOICES[Number(event.key) - 1];
+      if (choice?.available) onSelect(choice.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onSelect]);
+
+  // Pointer: blueprint grid lights up under the cursor, the hero page tilts toward it. Fine pointers only, never under reduced motion.
+  useEffect(() => {
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const onMove = (event: PointerEvent) => {
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => {
+        const reveal = revealRef.current;
+        if (reveal) {
+          reveal.classList.add("is-live");
+          reveal.style.setProperty("--px", `${event.clientX}px`);
+          reveal.style.setProperty("--py", `${event.clientY}px`);
+        }
+        const tilt = tiltRef.current;
+        if (tilt) {
+          tilt.style.setProperty("--ry", `${(event.clientX / window.innerWidth - 0.5) * 10}deg`);
+          tilt.style.setProperty("--rx", `${(0.5 - event.clientY / window.innerHeight) * 8}deg`);
+        }
+      });
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => { window.removeEventListener("pointermove", onMove); cancelAnimationFrame(frame.current); };
+  }, []);
+
+  const trackPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+    event.currentTarget.style.setProperty("--my", `${event.clientY - rect.top}px`);
+  };
+
   return (
     <main className="document-home">
+      <div className="dh-reveal" ref={revealRef} aria-hidden="true" />
       <div className="document-home-inner">
         <header className="document-home-header">
           <div className="brand-lockup">
@@ -1962,33 +2105,79 @@ function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void 
           <span className="document-home-campus">SIET · NILOKHERI</span>
         </header>
 
-        <section className="document-home-intro">
-          <span className="document-home-eyebrow">YOUR ACADEMIC DOCUMENTS</span>
-          <h1>What would you like to build?</h1>
-          <p>Choose a document type to open its dedicated workspace. Each type will have its own structure, formatting rules and saved content.</p>
-        </section>
+        <div className="document-home-hero">
+          <section className="document-home-intro">
+            <span className="document-home-eyebrow">YOUR ACADEMIC DOCUMENTS</span>
+            <h1>What would you like to <span className="document-home-mark">build?</span></h1>
+            <p className="document-home-typer" aria-hidden="true">
+              <span>{text}</span>
+              <span className={`document-home-caret${idle ? " is-idle" : ""}${still ? " is-still" : ""}`} />
+            </p>
+            <p className="document-home-lede">
+              Pick a document type to open its workspace. SIET margins, numbering, contents pages and references are built in, and your drafts stay on this device.
+            </p>
+          </section>
+
+          <div className="document-home-stage" aria-hidden="true">
+            <div className="dh-ruler dh-ruler-x" />
+            <div className="dh-ruler dh-ruler-y" />
+            <div className="dh-tilt" ref={tiltRef}>
+              <div className="dh-back dh-back-1" />
+              <div className="dh-back dh-back-2" />
+              <div className="dh-page">
+                <span className="dh-guides" />
+                {(Object.keys(SHEETS) as DocumentKind[]).map((kind) => (
+                  <div key={kind} className={`dh-body${preview === kind ? " is-active" : ""}`}>
+                    {SHEETS[kind].parts.map((part, n) => {
+                      const cls = `dh-part ${part.c.split(" ").map((x) => `dh-${x}`).join(" ")}${part.ctr ? " dh-ctr" : ""}${part.auto ? " dh-auto" : ""}`;
+                      const style = { "--n": n, "--w": part.w } as React.CSSProperties;
+                      return part.t
+                        ? <span key={n} className={cls} style={style}>{part.t}</span>
+                        : <i key={n} className={cls} style={style} />;
+                    })}
+                  </div>
+                ))}
+                {SHEETS[preview].page && <span className="dh-pageno" key={preview}>{SHEETS[preview].page}</span>}
+              </div>
+            </div>
+            <div className="dh-caption" key={preview}>
+              <span>{DOCUMENT_TITLES[preview]}</span>
+              <span>{DOCUMENT_CHAPTERS[preview].length} chapters · A4</span>
+            </div>
+          </div>
+        </div>
 
         <section className="document-choice-grid" aria-label="Choose a document type">
-          {DOCUMENT_CHOICES.map((choice) => {
-            const icon = choice.id === "project-report" ? <BookOpen size={22} />
-              : choice.id === "seminar-report" ? <FileText size={22} />
-              : choice.id === "synopsis" ? <PenLine size={22} />
-              : <List size={22} />;
+          {DOCUMENT_CHOICES.map((choice, index) => {
+            const icon = choice.id === "project-report" ? <BookOpen size={19} />
+              : choice.id === "seminar-report" ? <FileText size={19} />
+              : choice.id === "synopsis" ? <PenLine size={19} />
+              : <List size={19} />;
             return (
               <button
                 type="button"
-                className={`document-choice-card ${choice.available ? "document-choice-ready" : ""}`}
+                className={`document-choice-card ${choice.available ? "document-choice-ready" : ""}${preview === choice.id ? " is-previewed" : ""}`}
                 key={choice.id}
+                data-kind={choice.id}
+                style={{ "--i": index } as React.CSSProperties}
+                aria-keyshortcuts={String(index + 1)}
+                onPointerMove={trackPointer}
+                onPointerEnter={() => setPreview(choice.id)}
+                onFocus={() => setPreview(choice.id)}
                 onClick={() => onSelect(choice.id)}
               >
                 <span className="document-choice-top">
                   <span className="document-choice-icon">{icon}</span>
-                  <ChevronRight size={18} className="document-choice-arrow" />
+                  <span className="document-choice-key" aria-hidden="true">{index + 1}</span>
                 </span>
                 <span className="document-choice-title">{choice.title}</span>
                 <span className="document-choice-description">{choice.description}</span>
-                <span className={`document-choice-detail ${choice.available ? "is-ready" : "is-planned"}`}>
-                  <span className="document-choice-status-dot" />{choice.detail}
+                <span className="document-choice-meta">
+                  <span className={`document-choice-detail ${choice.available ? "is-ready" : "is-planned"}`}>
+                    <span className="document-choice-status-dot" />
+                    <span><strong>{DOCUMENT_CHAPTERS[choice.id].length} chapters</strong><small>{choice.detail}</small></span>
+                  </span>
+                  <span className="document-choice-go"><ChevronRight size={16} className="document-choice-arrow" aria-hidden="true" /></span>
                 </span>
               </button>
             );
@@ -1997,12 +2186,13 @@ function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void 
 
         <footer className="document-home-footer">
           <span><ShieldCheck size={14} /> Your drafts are saved locally in this browser.</span>
-          <span>More document formats can be configured independently.</span>
+          <span>Press 1–4 to open a document.</span>
         </footer>
       </div>
     </main>
   );
 }
+
 
 function DocumentSetupPending({ kind, onBack }: { kind: DocumentKind; onBack: () => void }) {
   const title = DOCUMENT_TITLES[kind];
@@ -2017,7 +2207,7 @@ function DocumentSetupPending({ kind, onBack }: { kind: DocumentKind; onBack: ()
           <button type="button" className="document-home-back" onClick={onBack}><ArrowLeft size={15} /> All document types</button>
         </header>
         <section className="document-pending-card">
-          <span className="document-choice-icon document-pending-icon"><FileText size={23} /></span>
+          <span className="document-choice-icon document-pending-icon"><FileText size={21} /></span>
           <span className="document-home-eyebrow">WORKSPACE SETUP</span>
           <h1>{title}</h1>
           <p>This document type will have its own SIET format and editing workspace. Its page structure, margins, typography and required sections will be configured separately rather than reusing the Synopsis template.</p>
@@ -2028,6 +2218,7 @@ function DocumentSetupPending({ kind, onBack }: { kind: DocumentKind; onBack: ()
     </main>
   );
 }
+
 
 export default function Home() {
   const [requestedId, setActiveId] = useState("cover");
@@ -2063,6 +2254,25 @@ export default function Home() {
   const [saveState, setSaveState] = useState("All changes saved");
   const [loaded, setLoaded] = useState(false);
   const [showInspector, setShowInspector] = useState(true);
+  const [showSections, setShowSections] = useState(true);
+
+  useEffect(() => {
+    if (selectedDocument === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (event.key === "[") setShowSections((v) => !v);
+      else if (event.key === "]") setShowInspector((v) => !v);
+      else if (event.key === "\\") {
+        const anyOpen = showSections || showInspector;
+        setShowSections(!anyOpen);
+        setShowInspector(!anyOpen);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedDocument, showSections, showInspector]);
   const [certImage, setCertImage] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -2305,18 +2515,45 @@ export default function Home() {
   if (selectedDocument === null) {
     return <DocumentChooser onSelect={selectDocument} />;
   }
-  return <main className="studio-shell">
-    <aside className="left-sidebar">
-      <div className="brand-lockup"><div className="brand-mark">S</div><div><strong>SIET Studio</strong><span>DOCUMENT WORKSPACE</span></div></div>
+  return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`}>
+    <div className="sidebar-slot">
+      <nav className="section-rail" aria-label="Sections (collapsed)" aria-hidden={showSections}>
+        <button type="button" className="rail-brand" title="Back to all documents" aria-label="SIET Studio, back to all documents" onClick={leaveWorkspace}><div className="brand-mark">S</div></button>
+        <button type="button" className="rail-expand" title="Show sections ( [ )" aria-label="Show sections" onClick={() => setShowSections(true)}><PanelLeftOpen size={17} /></button>
+        <div className="rail-list">
+          {groups.map((group) => (
+            <div className="rail-group" key={group}>
+              {sections.filter((s) => s.group === group).map((s) => (
+                <button
+                  type="button" key={s.id}
+                  className={`rail-item${activeId === s.id ? " selected" : ""}${s.id === "certificate" && !certificateOn ? " nav-item-off" : ""}`}
+                  title={`${s.chapter ? `${s.chapter}: ` : ""}${s.label} · page ${s.page}`}
+                  aria-label={s.label} aria-current={activeId === s.id ? "true" : undefined}
+                  onClick={() => changeSection(s.id)}
+                >
+                  {s.chapter ? <b>{s.chapter.replace("Chapter ", "")}</b> : <FileText size={15} />}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="rail-progress" title={`${started} of ${activeSectionList.length} sections started`}>{Math.round(started / activeSectionList.length * 100)}%</div>
+      </nav>
+      <aside className="left-sidebar" aria-hidden={!showSections}>
+        <button type="button" className="sidebar-collapse" title="Hide sections ( [ )" aria-label="Hide sections" onClick={() => setShowSections(false)}><PanelLeftClose size={16} /></button>
+      <button type="button" className="brand-lockup" title="Back to all documents" aria-label="SIET Studio, back to all documents" onClick={leaveWorkspace}>
+        <div className="brand-mark">S</div>
+        <div><strong>SIET Studio</strong><span>DOCUMENT WORKSPACE</span></div>
+      </button>
       <button className="back-link" type="button" onClick={leaveWorkspace}><ArrowLeft size={15} /> All documents</button>
       <div className="document-card"><div className="document-icon"><FileText size={18} /></div><div className="document-card-copy"><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span>SIET · Shared academic template</span></div><MoreHorizontal size={17} /></div>
       <div className="nav-heading"><span>DOCUMENT SECTIONS</span><span>{activeSectionList.length}</span></div>
       <nav className="section-navigation">{groups.map((group) => <div className="nav-group" key={group}><div className="nav-group-title">{group}</div>{sections.filter((s) => s.group === group).map((s) => <button type="button" key={s.id} className={`nav-item ${activeId === s.id ? "selected" : ""} ${s.id === "certificate" && !certificateOn ? "nav-item-off" : ""}`} onClick={() => changeSection(s.id)}><span className="nav-item-icon">{group === "Main content" ? <BookOpen size={15} /> : <FileText size={15} />}</span><span className="nav-item-label">{s.label}</span><span className="nav-page">{s.page}</span></button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="completion-card"><div className="completion-top"><span>DOCUMENT PROGRESS</span><strong>{Math.round(started / activeSectionList.length * 100)}%</strong></div><div className="progress-track"><div style={{ width: `${started / activeSectionList.length * 100}%` }} /></div><span>{started} of {activeSectionList.length} sections started</span></div><button className="sidebar-help" type="button"><CircleHelp size={15} /> Help & formatting guide</button><div className="profile-row"><div className="avatar">IP</div><div><strong>My workspace</strong><span>Local draft</span></div></div></div>
-    </aside>
+      </aside></div>
 
     <section className="workspace">
-      <header className="topbar"><div className="breadcrumbs"><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled={exporting} title={exportError || "Download this document as a PDF"} onClick={() => { if (!exporting) { setExportError(""); setExporting(true); } }}><ArrowDownToLine size={15} /> {exporting ? "Preparing…" : "Export PDF"}</button>{exportError && <span className="export-error" role="alert">{exportError}</span>}<button className="inspector-toggle" type="button" title="Toggle page settings" onClick={() => setShowInspector((v) => !v)}><PanelRightClose size={16} /></button></div></header>
+      <header className="topbar"><div className="breadcrumbs"><button className={`topbar-icon${showSections ? " is-on" : ""}`} type="button" aria-pressed={showSections} aria-label="Toggle sections" title={`${showSections ? "Hide" : "Show"} sections ( [ )`} onClick={() => setShowSections((v) => !v)}>{showSections ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}</button><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled={exporting} title={exportError || "Download this document as a PDF"} onClick={() => { if (!exporting) { setExportError(""); setExporting(true); } }}><ArrowDownToLine size={15} /> {exporting ? "Preparing…" : "Export PDF"}</button>{exportError && <span className="export-error" role="alert">{exportError}</span>}<button className={`inspector-toggle${showInspector ? " is-on" : ""}`} type="button" aria-pressed={showInspector} aria-controls="document-panel" title={`${showInspector ? "Hide" : "Show"} page settings ( ] )`} onClick={() => setShowInspector((v) => !v)}>{showInspector ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button></div></header>
       <div className="editor-toolbar">
         <div className="toolbar-group"><span className="style-select locked-style-label"><LockKeyhole size={11} /> SIET text styles</span><span className="font-select">Times New Roman</span><span className="size-select">12 pt</span></div>
         <div className="toolbar-divider" /><div className="toolbar-group"><ToolButton title="Bold" disabled={!editor} active={editor?.isActive("bold")} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={15} /></ToolButton><ToolButton title="Italic" disabled={!editor} active={editor?.isActive("italic")} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolButton><ToolButton title="Bullet list" disabled={!editor} active={editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={16} /></ToolButton><ToolButton title="Numbered list" disabled={!editor} active={editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton></div>
@@ -2325,18 +2562,18 @@ export default function Home() {
       </div>
       <TableImageContextBar editor={editor} />
       <div className="canvas-scroll"><div className="canvas-heading"><div><span className="eyebrow">EDITING {DOCUMENT_TITLES[selectedDocument].toUpperCase()}</span><h1>{activeSection.chapter ? `${activeSection.chapter}: ${activeSection.title}` : activeSection.title}</h1></div><div className="page-counter"><span>PAGE</span><strong>{activeSection.page}</strong><span>OF {activeSection.group === "Main content" ? totalMainPages : activeSectionList.length}</span></div></div>
-        <div className="page-stage">{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={certificationModeFor(selectedDocument)} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} defaultChapterCoverage={chapterCoverageText(selectedDocument)} /> : activeId === "toc" ? <TocPage pages={tocPages} sources={tocSources} /> : listKind ? <ListPage kind={listKind} pages={listPages} sources={tocSources} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} onHeadingPages={updateHeadingPages} pageStart={activeChapterPageStart} pageLabel={String(tocSources.backPages[activeId] ?? activeSection.page)} />}</div>
-        <div className="canvas-footer"><span><ShieldCheck size={13} /> Template structure preset</span><span>{isLetter ? "US Letter · Portrait" : "A4 · Portrait"}</span><span>100% zoom</span></div>
+        <div className="page-stage" key={activeId}>{activeId === "cover" ? <CoverPage metadata={metadata} setMetadata={setMetadata} documentTitle={DOCUMENT_TITLES[selectedDocument]} /> : activeId === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={setMetadata} certificationMode={certificationModeFor(selectedDocument)} /> : activeId === "certificate" ? <CertificatePage enabled={certificateOn} setEnabled={(on) => setMetadata({ ...metadata, certificatePage: on ? "on" : "off" })} image={certImage} setImage={setCertImage} pageLabel={activeSection.page} locked={selectedDocument === "seminar-report"} /> : activeId === "acknowledgements" ? <AcknowledgementsPage metadata={metadata} value={contentMap.acknowledgements ?? ""} onChange={updateContent} /> : activeId === "abstract" ? <AbstractPage metadata={metadata} value={contentMap.abstract ?? ""} onChange={(v) => setContentMap((current) => ({ ...current, abstract: v }))} briefValue={contentMap.abstractBrief ?? ""} onBriefChange={(v) => setContentMap((current) => ({ ...current, abstractBrief: v }))} defaultChapterCoverage={chapterCoverageText(selectedDocument)} /> : activeId === "toc" ? <TocPage pages={tocPages} sources={tocSources} /> : listKind ? <ListPage kind={listKind} pages={listPages} sources={tocSources} /> : <TextPage key={activeId} section={activeSection} content={activeContent} onChange={updateContent} onEditor={setEditor} enableSectionBuilder={selectedDocument !== "practical-file"} onPageCount={updateChapterPageCount} onHeadingPages={updateHeadingPages} pageStart={activeChapterPageStart} pageLabel={String(tocSources.backPages[activeId] ?? activeSection.page)} />}</div>
+        <div className="canvas-footer"><span><ShieldCheck size={13} /> Template structure preset</span><span>{isLetter ? "US Letter · Portrait" : "A4 · Portrait"}</span><span>100% zoom</span><span>[ ] panels · \ focus</span></div>
       </div>
     </section>
 
-    {showInspector && <aside className="right-inspector"><div className="inspector-header"><div><span className="eyebrow">DOCUMENT PANEL</span><h2>Page settings</h2></div><button className="icon-quiet" type="button" onClick={() => setShowInspector(false)} aria-label="Close settings"><X size={16} /></button></div>
+    <div className="inspector-slot"><aside className="right-inspector" id="document-panel" aria-hidden={!showInspector}><div className="inspector-header"><div><span className="eyebrow">DOCUMENT PANEL</span><h2>Page settings</h2></div><button className="icon-quiet" type="button" onClick={() => setShowInspector(false)} aria-label="Close settings"><X size={16} /></button></div>
       <div className="inspector-section"><div className="inspector-section-title"><span>Template</span><span className="status-tag"><Check size={11} /> Active</span></div><div className="template-summary"><div className="template-thumbnail"><FileText size={21} /></div><div><strong>SIET {DOCUMENT_TITLES[selectedDocument]} Cover</strong><span>{DOCUMENT_TITLES[selectedDocument]} · Shared template</span></div></div><div className="template-lock-note"><LockKeyhole size={13} /> College-defined layout and styles are protected.</div></div>
       <div className="inspector-section"><div className="inspector-section-title">Page layout</div><div className="setting-row"><span>Paper size</span><strong>{isLetter ? "US Letter" : "A4"}</strong></div><div className="setting-row"><span>Orientation</span><strong>Portrait</strong></div><div className="setting-row"><span>Font family</span><strong>Times New Roman</strong></div><div className="setting-row"><span>Typography</span><strong>{activeId === "cover" ? "12–24 pt by field" : "12 pt"}</strong></div><div className="setting-row"><span>Layout</span><strong>{isLetter ? "Fixed positions" : "1.5 spacing"}</strong></div><div className="setting-row"><span>Alignment</span><strong>Justified</strong></div></div>
       <div className="inspector-section"><div className="inspector-section-title"><span>{isLetter ? "Page positioning" : "Page margins"}</span><LockKeyhole size={13} /></div>{isLetter ? <p className="setting-footnote">This page follows the uploaded US Letter reference with fixed element positions. The reference does not specify a separate numeric margin rule for it.</p> : <><div className="margin-diagram"><div className="margin-paper"><div className="margin-inner">TEXT AREA</div></div></div><div className="margin-values"><span>Left <b>1.5</b></span><span>Right <b>1.0</b></span><span>Top <b>1.25</b></span><span>Bottom <b>1.0</b></span></div><p className="setting-footnote">Margins shown are the SIET report-body instructions, not the cover-page measurements.</p></>}</div>
       <div className="inspector-section guidance-inspector"><div className="inspector-section-title">Section guidance</div><p>{activeSection.guidance || "Enter your details in the designated fields. Fixed institutional text and layout are maintained by the template."}</p></div>
       <div className="inspector-bottom"><div className="secure-icon"><LockKeyhole size={14} /></div><div><strong>Formatting is protected</strong><span>Fixed text and editable areas are separated in this prototype.</span></div></div>
-    </aside>}
+    </aside></div>
     {exporting && createPortal(
       <>
         <div className="pdf-export-overlay" role="status">Preparing PDF…</div>

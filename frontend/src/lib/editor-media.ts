@@ -421,11 +421,27 @@ export const ImageFigure = TiptapNode.create({
   },
 });
 
+/** Cells carry their dragged width as --siet-colw: the paginated layout draws each row as its own flex box and reads it from there. */
+const colwidthAttribute = (parent: Record<string, unknown> | undefined) => ({
+  ...parent,
+  colwidth: {
+    ...(parent?.colwidth as Record<string, unknown> | undefined),
+    renderHTML: (attributes: Record<string, unknown>) => {
+      const widths = attributes.colwidth as number[] | null | undefined;
+      if (!Array.isArray(widths) || widths.length === 0) return {};
+      const total = widths.reduce((sum, width) => sum + (Number(width) || 0), 0);
+      return total > 0 ? { colwidth: widths.join(","), style: `--siet-colw:${total}px` } : { colwidth: widths.join(",") };
+    },
+  },
+});
+export const SietTableCell = TableCell.extend({ addAttributes() { return colwidthAttribute(this.parent?.()); } });
+export const SietTableHeader = TableHeader.extend({ addAttributes() { return colwidthAttribute(this.parent?.()); } });
+
 export const tableImageExtensions = [
   SietTable,
   TableRow,
-  TableHeader,
-  TableCell,
+  SietTableHeader,
+  SietTableCell,
   TableNumberToken,
   TableCaption,
   TableFigure,
