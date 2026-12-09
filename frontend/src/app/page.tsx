@@ -17,6 +17,7 @@ import { ReferenceNumbering } from "@/lib/reference-numbering";
 import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind, type ListRow } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages, type TocPageSources, type TocRow } from "@/lib/toc";
 import { downloadDocumentPdf, pdfFileName } from "@/lib/export-pdf";
+import { draftStorageKey } from "@/lib/draft-storage";
 import { PaginationPlus } from "tiptap-pagination-plus";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -271,14 +272,7 @@ function DeclarationPage({ metadata, setMetadata, certificationMode }: { metadat
 const CERT_W = 700;
 const CERT_H = 860;
 const CERT_OUT_W = 1240;
-const LEGACY_SYNOPSIS_DRAFT_KEY = "siet-docstudio-synopsis-cover-v2-placeholders";
 const LEGACY_SYNOPSIS_CERT_IMAGE_KEY = "siet-docstudio-certificate-image";
-
-function draftStorageKey(kind: DocumentKind): string {
-  return kind === "synopsis"
-    ? LEGACY_SYNOPSIS_DRAFT_KEY
-    : `siet-docstudio-${kind}-draft-v1`;
-}
 
 function certificateStorageKey(kind: DocumentKind): string {
   return kind === "synopsis"
@@ -2257,6 +2251,14 @@ export default function Home() {
   const [showSections, setShowSections] = useState(true);
 
   useEffect(() => {
+    const open = new URLSearchParams(window.location.search).get("open");
+    if (!open || !DOCUMENT_CHOICES.some((choice) => choice.id === open)) return;
+    window.history.replaceState(null, "", window.location.pathname); // strict mode's second run then finds nothing
+    selectDocument(open as DocumentKind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     if (selectedDocument === null) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
@@ -2515,7 +2517,7 @@ export default function Home() {
   if (selectedDocument === null) {
     return <DocumentChooser onSelect={selectDocument} />;
   }
-  return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`}>
+  return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`} data-draft-loaded={String(loaded)}>
     <div className="sidebar-slot">
       <nav className="section-rail" aria-label="Sections (collapsed)" aria-hidden={showSections}>
         <button type="button" className="rail-brand" title="Back to all documents" aria-label="SIET Studio, back to all documents" onClick={leaveWorkspace}><div className="brand-mark">S</div></button>
