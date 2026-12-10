@@ -15,6 +15,7 @@ export class DraftNotFoundError extends Error {}
 export interface DraftStore {
   create(draft: StoredDraft): Promise<void>;
   get(id: string): Promise<StoredDraft | null>;
+  countByOwner(ownerId: string): Promise<number>;
   /** Read-modify-write under a per-draft lock; `mutate` edits the draft in place (or throws to abort). */
   update(id: string, mutate: (draft: StoredDraft) => void): Promise<StoredDraft>;
 }
@@ -54,6 +55,19 @@ export class FileDraftStore implements DraftStore {
       if (error instanceof DraftNotFoundError || (error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
+  }
+
+  async countByOwner(ownerId: string): Promise<number> {
+    let count = 0;
+    try {
+      for (const name of await fs.readdir(this.dir)) {
+        if (!name.endsWith(".json")) continue;
+        try {
+          if ((JSON.parse(await fs.readFile(path.join(this.dir, name), "utf8")) as StoredDraft).ownerId === ownerId) count += 1;
+        } catch { /* unreadable file: ignore */ }
+      }
+    } catch { /* directory not created yet */ }
+    return count;
   }
 
   update(id: string, mutate: (draft: StoredDraft) => void): Promise<StoredDraft> {

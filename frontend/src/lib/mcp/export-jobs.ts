@@ -4,6 +4,7 @@ import path from "node:path";
 import { ExportError, runPdfExport, type Runner } from "./export-runner";
 import { DRAFT_ID_PATTERN } from "./draft-store";
 import type { StoredDraft } from "./draft-model";
+import { INTERNAL_HEADER, internalToken } from "../auth/internal";
 
 export type ExportState = "queued" | "running" | "done" | "failed";
 
@@ -25,6 +26,7 @@ export class ExportBusyError extends Error {}
 export interface ExportService {
   request(draft: StoredDraft): ExportJob;
   latestFor(documentId: string): ExportJob | undefined;
+  wouldStart(draft: StoredDraft): boolean;
   waitFor(job: ExportJob, ms: number): Promise<ExportJob>;
 }
 
@@ -52,6 +54,11 @@ export class ExportManager implements ExportService {
   latestFor(documentId: string): ExportJob | undefined {
     const id = this.latest.get(documentId);
     return id ? this.jobs.get(id) : undefined;
+  }
+
+  wouldStart(draft: StoredDraft): boolean {
+    const current = this.latestFor(draft.id);
+    return !(current && (current.state === "queued" || current.state === "running" || (current.state === "done" && current.draftStamp === draft.updatedAt)));
   }
 
   request(draft: StoredDraft): ExportJob {
@@ -92,7 +99,17 @@ export class ExportManager implements ExportService {
       const target = path.join(this.options.dir, `${exportId}.pdf`);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ExportError("The export took too long and was stopped.")), this.jobTimeoutMs + 15_000); });
-      const result = await Promise.race([this.runner({ documentId: job.documentId, baseUrl: this.options.baseUrl, targetPath: target, timeoutMs: this.jobTimeoutMs }), timeout]).finally(() => clearTimeout(timer));
+      const result = await Promise.race([this.runner({
+        documentId: job.documentId,
+        baseUrl: this.options.baseUrl,
+        targetPath: target,
+        timeoutMs: this.jobTimeoutMs,
+        internalAuth: {
+          origin: new URL(this.options.baseUrl).origin,
+          allowedPath: `/api/drafts/${job.documentId}`,
+          headers: { [INTERNAL_HEADER]: internalToken() },
+        },
+      }), timeout]).finally(() => clearTimeout(timer));
       await fs.writeFile(path.join(this.options.dir, `${exportId}.json`), JSON.stringify({ fileName: result.fileName, documentId: job.documentId }), "utf8");
       Object.assign(job, { state: "done" as const, fileName: result.fileName, bytes: result.bytes, finishedAt: Date.now() });
     } catch (error) {

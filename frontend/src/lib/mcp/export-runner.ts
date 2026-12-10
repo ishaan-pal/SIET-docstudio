@@ -12,6 +12,14 @@ export type RunnerInput = {
   baseUrl: string;
   targetPath: string;
   timeoutMs: number;
+  /** Credentials for DocStudio's own origin only. Never applied to other origins or other paths. */
+  internalAuth?: {
+    /** Origin of the app as the headless browser reaches it, e.g. http://localhost:3000 */
+    origin: string;
+    /** Exact pathname that may receive the header, e.g. /api/drafts/<id> */
+    allowedPath: string;
+    headers: Record<string, string>;
+  };
 };
 export type RunnerResult = { fileName: string; bytes: number };
 export type Runner = (input: RunnerInput) => Promise<RunnerResult>;
@@ -21,8 +29,10 @@ const READY_SELECTOR = 'main.studio-shell[data-draft-loaded="true"]';
 const EXPORT_BUTTON = "button.export-button";
 const EXPORT_ERROR = ".export-error";
 
+type Route = { request(): RequestLike; continue(overrides?: { headers?: Record<string, string> }): Promise<void> };
+type RequestLike = { url(): string; method(): string; resourceType(): string; headers(): Record<string, string> };
 type Browser = { newContext(opts: Record<string, unknown>): Promise<BrowserContext>; close(): Promise<void> };
-type BrowserContext = { newPage(): Promise<Page>; close(): Promise<void> };
+type BrowserContext = { newPage(): Promise<Page>; close(): Promise<void>; route(url: string, handler: (route: Route) => Promise<void>): Promise<void> };
 type Page = {
   goto(url: string, opts: Record<string, unknown>): Promise<unknown>;
   locator(selector: string, opts?: Record<string, unknown>): Locator;
@@ -32,8 +42,34 @@ type Page = {
 type Locator = { waitFor(opts: Record<string, unknown>): Promise<void>; first(): Locator; textContent(): Promise<string | null>; click(): Promise<void> };
 type Download = { saveAs(path: string): Promise<void>; suggestedFilename(): string };
 
+export async function createExportContext(browser: Browser, input: Pick<RunnerInput, "internalAuth">): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    acceptDownloads: true,
+    viewport: { width: 1440, height: 900 },
+    serviceWorkers: "block", // service workers bypass context.route()
+    // no extraHTTPHeaders
+  });
+
+  if (input.internalAuth) {
+    const { origin, allowedPath, headers } = input.internalAuth;
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      let url: URL;
+      try { url = new URL(request.url()); } catch { return route.continue(); }
+      const eligible =
+        url.origin === origin &&
+        url.pathname === allowedPath &&
+        request.method() === "GET" &&
+        (request.resourceType() === "fetch" || request.resourceType() === "xhr");
+      // Playwright applies overrides only to this request, not to any redirect it produces.
+      return eligible ? route.continue({ headers: { ...request.headers(), ...headers } }) : route.continue();
+    });
+  }
+  return context;
+}
+
 async function attempt(browser: Browser, input: RunnerInput): Promise<RunnerResult> {
-  const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } });
+  const context = await createExportContext(browser, input);
   try {
     const page = await context.newPage();
     const budget = input.timeoutMs;

@@ -40,6 +40,11 @@ export type ToolContext = {
   exports?: ExportService;
   /** How long export_pdf waits for the PDF before answering "still running" (default 25 s). */
   exportWaitMs?: number;
+  /** Signed-in account (oauth mode). Drafts are only visible to their owner; null in local secret mode. */
+  userId?: string | null;
+  quota?: { beforeCreate(): Promise<void>; beforeExport(): void };
+  /** Builds the (signed) download link of a finished export. */
+  downloadUrl?: (exportId: string) => string;
 };
 
 class ToolError extends Error {}
@@ -106,7 +111,9 @@ function linkFor(ctx: ToolContext, draft: StoredDraft): string {
 
 async function load(ctx: ToolContext, id: string): Promise<StoredDraft> {
   const draft = await ctx.store.get(id);
-  if (!draft) throw new ToolError("No document with that id. Call create_document first, or check the documentId.");
+  // Someone else's draft looks exactly like a missing one.
+  const visible = draft && (ctx.userId ? draft.ownerId === ctx.userId : !draft.ownerId);
+  if (!draft || !visible) throw new ToolError("No document with that id. Call create_document first, or check the documentId.");
   return draft;
 }
 
@@ -230,7 +237,9 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
     },
     ({ kind, projectTitle }) =>
       guarded(async () => {
+        await ctx.quota?.beforeCreate();
         const draft = newDraft(newDraftId(), kind as DocumentKind);
+        if (ctx.userId) draft.ownerId = ctx.userId;
         if (projectTitle) draft.metadata.projectTitle = projectTitle;
         await ctx.store.create(draft);
         return ok({
@@ -486,7 +495,7 @@ function exportPayload(ctx: ToolContext, job: ExportJob) {
     ...(job.state === "done" ? { downloadUrl: `${base}/api/exports/${job.exportId}`, fileName: job.fileName, sizeKB: Math.round((job.bytes ?? 0) / 1024) } : {}),
     ...(job.state === "failed" ? { error: job.error } : {}),
     hint:
-      job.state === "done" ? "Give the user the downloadUrl (it expires after about 24 hours)."
+      job.state === "done" ? "Give the user the downloadUrl (it expires after about 15 minutes)."
       : job.state === "failed" ? "Tell the user the error. If it is a layout or setup problem, ask them to open the editor link and use Export PDF there."
       : "Still working. Wait a few seconds, then call get_export_status.",
   };
@@ -509,6 +518,7 @@ function registerExportTools(server: McpServer, ctx: ToolContext, exports: Expor
         const draft = await load(ctx, id);
         let job: ExportJob;
         try {
+          if (exports.wouldStart(draft)) ctx.quota?.beforeExport();
           job = exports.request(draft);
         } catch (error) {
           if (error instanceof ExportBusyError) throw new ToolError(error.message);

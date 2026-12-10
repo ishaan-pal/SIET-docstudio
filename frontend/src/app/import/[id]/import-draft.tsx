@@ -50,6 +50,7 @@ export default function ImportDraft() {
     (async () => {
       try {
         const response = await fetch(`/api/drafts/${encodeURIComponent(params.id)}`, { cache: "no-store" });
+        if (response.status === 401) { window.location.assign(`/api/auth/login?next=${encodeURIComponent(window.location.pathname)}`); return; }
         if (!response.ok) throw new Error(response.status === 404 ? "This link is not valid, or the document no longer exists." : "The document could not be loaded.");
         const payload = (await response.json()) as Payload;
         const existing = localStorage.getItem(draftStorageKey(payload.kind));
