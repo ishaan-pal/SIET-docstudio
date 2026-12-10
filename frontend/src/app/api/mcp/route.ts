@@ -1,9 +1,7 @@
 import { getAuthConfig } from "@/lib/auth/config";
 import { authenticateMcp } from "@/lib/auth/mcp-auth";
 import { limiter } from "@/lib/auth/rate-limit";
-import { signExportUrl } from "@/lib/auth/signed-url";
 import { getDraftStore } from "@/lib/mcp/draft-store";
-import { getExportManager } from "@/lib/mcp/export-jobs";
 import { quotaFor } from "@/lib/mcp/quota";
 import { handleMcpRequest } from "@/lib/mcp/server";
 
@@ -32,10 +30,8 @@ async function handle(request: Request): Promise<Response> {
   return handleMcpRequest(request, {
     store,
     baseUrl: () => config.publicUrl,
-    exports: getExportManager(),
     userId: auth.userId,
     quota: quotaFor(config, store, auth.userId),
-    downloadUrl: (exportId) => signExportUrl(config.exportUrlSecret, config.publicUrl, exportId),
   });
 }
 

@@ -20,13 +20,11 @@ export type OAuthConfig = {
   /** Canonical identifier of the MCP server: ChatGPT sends it as `resource`, and access tokens must carry it as `aud`. */
   mcpResource: string;
   sessionSecret: Uint8Array;
-  exportUrlSecret: Uint8Array;
   allowedUserIds: ReadonlySet<string> | null;
   maxDraftsPerUser: number;
-  exportsPerHour: number;
   requestsPerMinute: number;
 };
-export type SecretConfig = { mode: "secret"; publicUrl?: string; maxDraftsPerUser: number; exportsPerHour: number; requestsPerMinute: number };
+export type SecretConfig = { mode: "secret"; publicUrl?: string; maxDraftsPerUser: number; requestsPerMinute: number };
 export type AuthConfig = OAuthConfig | SecretConfig;
 
 const isLoopback = (url: URL) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -56,7 +54,6 @@ const intEnv = (value: string | undefined, fallback: number) => {
 export function getAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
   const limits = {
     maxDraftsPerUser: intEnv(env.MAX_DRAFTS_PER_USER, 50),
-    exportsPerHour: intEnv(env.EXPORTS_PER_HOUR, 10),
     requestsPerMinute: intEnv(env.REQUESTS_PER_MINUTE, 120),
   };
   if (!env.OIDC_ISSUER) return { mode: "secret", publicUrl: env.APP_BASE_URL?.replace(/\/+$/, ""), ...limits };
@@ -76,7 +73,6 @@ export function getAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig 
     publicUrl,
     mcpResource,
     sessionSecret: derive("docstudio-session-v1"),
-    exportUrlSecret: derive("docstudio-export-url-v1"),
     allowedUserIds: allowed && allowed.length ? new Set(allowed) : null,
     ...limits,
   };

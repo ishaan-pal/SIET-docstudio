@@ -14,6 +14,7 @@ import {
   htmlToPlainText,
   isMediaBlock,
   sectionPlainText,
+  validateDiagramBlock,
   wordCount,
   type BlockInput,
   type RenderedImage,
@@ -31,20 +32,13 @@ import {
   type StoredDraft,
 } from "./draft-model";
 import { DRAFT_ID_PATTERN, DraftNotFoundError, newDraftId, type DraftStore } from "./draft-store";
-import { ExportBusyError, type ExportJob, type ExportService } from "./export-jobs";
 
 export type ToolContext = {
   store: DraftStore;
   baseUrl: () => string;
-  /** Present when headless PDF export is available (Phase 2); the export tools are only registered then. */
-  exports?: ExportService;
-  /** How long export_pdf waits for the PDF before answering "still running" (default 25 s). */
-  exportWaitMs?: number;
   /** Signed-in account (oauth mode). Drafts are only visible to their owner; null in local secret mode. */
   userId?: string | null;
-  quota?: { beforeCreate(): Promise<void>; beforeExport(): void };
-  /** Builds the (signed) download link of a finished export. */
-  downloadUrl?: (exportId: string) => string;
+  quota?: { beforeCreate(): Promise<void> };
 };
 
 class ToolError extends Error {}
@@ -80,13 +74,27 @@ const chartSchema = z.object({
   yAxisTitle: z.string().max(60).optional().describe("Include the unit, e.g. 'Accuracy (%)'."),
 });
 
+const diagramSchema = z.object({
+  direction: z.enum(["TB", "LR"]).optional().describe('Layout direction: "TB" (top to bottom) or "LR" (left to right). Default TB.'),
+  nodes: z.array(z.object({
+    id: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,23}$/).describe("Node id used in edges, e.g. 'ui', 'api', 'db'."),
+    label: z.string().max(60).describe("Text shown inside the node, e.g. 'React UI'."),
+    shape: z.enum(["box", "rounded", "diamond", "ellipse", "cylinder"]).optional().describe('Shape. box = process/module, rounded = start/end, diamond = decision, ellipse = actor, cylinder = database. Default box.'),
+  })).min(2).max(20).describe("Nodes in the diagram."),
+  edges: z.array(z.object({
+    from: z.string().describe("Source node id."),
+    to: z.string().describe("Target node id."),
+    label: z.string().max(40).optional().describe("Optional label on the arrow, e.g. 'HTTP'."),
+  })).min(1).max(40).describe("Arrows between nodes."),
+});
+
 const blockSchema = z.object({
   type: z
     .enum(["paragraph", "bullets", "numbered", "table", "chart", "diagram", "figure_placeholder"])
     .describe(
       "paragraph: text in `text`. bullets / numbered: list in `items`. " +
         "table: comparison or data grid (`caption`, `header`, `rows`). chart: numeric data as bar/line/pie (`caption`, `chart`). " +
-        "diagram: architecture / flow / sequence / ER / class diagram as Mermaid (`caption`, `mermaid`). " +
+        "diagram: architecture / flow / block diagram (`caption`, `diagram` with nodes and edges). " +
         "figure_placeholder: a screenshot or photo the author must add later (`caption`, `note`).",
     ),
   text: z.string().max(8000).optional().describe("Paragraph text. Plain text; **bold** and *italic* are the only markup. No HTML. {{ref:id}} becomes 'Table 2.1' / 'Figure 2.3'."),
@@ -96,7 +104,7 @@ const blockSchema = z.object({
   header: z.array(z.string().max(200)).max(8).optional().describe("Table: column names (1-8)."),
   rows: z.array(z.array(z.string().max(300)).max(8)).max(40).optional().describe("Table: rows (1-40); every row has exactly as many cells as the header."),
   chart: chartSchema.optional(),
-  mermaid: z.string().max(4000).optional().describe("Diagram: Mermaid source such as 'flowchart TD\\n A[Input] --> B[Embed]'. No code fences."),
+  diagram: diagramSchema.optional().describe("Diagram: structured flow/block diagram. Example: {direction:'LR', nodes:[{id:'ui',label:'React UI'},{id:'api',label:'API',shape:'rounded'},{id:'db',label:'Postgres',shape:'cylinder'}], edges:[{from:'ui',to:'api',label:'HTTP'},{from:'api',to:'db',label:'SQL'}]}."),
   note: z.string().max(200).optional().describe("Placeholder: what image the author should insert, e.g. 'Screenshot of the login page'."),
 });
 
@@ -214,9 +222,11 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
             "Section numbers (1.1, 1.2, ...) are added automatically: never type them in titles.",
             "Reference numbers ([1], [2], ...) are added automatically: never type them.",
             "Content is plain text with **bold** and *italic* only; no HTML.",
-            "Tables, charts, Mermaid diagrams and image placeholders can be written as blocks in set_chapter_content; captions and numbers (Table 2.1, Figure 3.2) are automatic.",
+            "Tables, charts, diagrams and image placeholders can be written as blocks in set_chapter_content; captions and numbers (Table 2.1, Figure 3.2) are automatic.",
+            "Diagrams are structured (nodes and edges), not code: give nodes with ids/labels/shapes and edges with from/to.",
             "Real screenshots/photos and the certificate scan cannot be sent through this connector: use figure_placeholder and the user replaces them in the editor.",
             "Table of contents, list of figures, list of tables and the declaration page are generated automatically.",
+            "The finished PDF is exported by the user in the editor (Export PDF button); this connector does not generate PDFs.",
           ],
         }),
       ),
@@ -344,7 +354,7 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
       description:
         "Use this to write or extend one chapter. Give numbered sections (title + blocks); headings are numbered automatically (chapter 2 -> 2.1, 2.2, ...). " +
         "mode=replace (default) replaces the whole chapter; mode=append adds sections after the existing ones. " +
-        "Besides paragraphs and lists, blocks can be a table (comparisons, parameters, results), a chart (bar/line/pie of numbers), a diagram (Mermaid: architecture, flow, sequence, ER) " +
+        "Besides paragraphs and lists, blocks can be a table (comparisons, parameters, results), a chart (bar/line/pie of numbers), a diagram (structured nodes+edges: architecture, flow, block diagram) " +
         "or a figure_placeholder (screenshots/photos the author adds later). Add them where they genuinely help, usually 1-3 per chapter, and refer to them in the text with {{ref:id}}. " +
         "Chart only numbers the user supplied or that are clearly illustrative: never invent experimental results. Table/figure numbers and captions are automatic and returned in `captions`. " +
         "Use the chapter ids from create_document / list_document_types. Plain text with **bold** and *italic*; no HTML.",
@@ -365,13 +375,15 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
 
         const append = mode === "append";
 
-        // Pictures are rendered first, outside the draft lock (a diagram can take a few seconds).
+        // Pictures are rendered first, outside the draft lock.
         const images = new WeakMap<BlockInput, RenderedImage>();
         let pictures = 0;
         for (const section of sections as Array<{ title: string; blocks: BlockInput[] }>) {
-          for (const block of section.blocks) {
+          for (let index = 0; index < section.blocks.length; index += 1) {
+            const block = section.blocks[index];
             if (!isMediaBlock(block) || block.type === "table") continue;
             if (++pictures > 8) throw new ToolError("At most 8 charts / diagrams / placeholders per call; split the chapter into several calls.");
+            if (block.type === "diagram") validateDiagramBlock(block, `Section "${section.title}", block ${index + 1}`);
             const image = await renderBlockImage(block);
             if (image) images.set(block, image);
           }
@@ -478,73 +490,8 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         return ok({
           documentId: id,
           editorLink: linkFor(ctx, draft),
-          note: "Anyone with this link can open the draft. In the editor use Export PDF. Page numbers in the table of contents become exact after each chapter has been opened once.",
+          note: "Open this link and press Export PDF in the editor to download the final PDF. Page numbers in the table of contents become exact after each chapter has been opened once.",
         });
-      }),
-  );
-
-  if (ctx.exports) registerExportTools(server, ctx, ctx.exports);
-}
-
-function exportPayload(ctx: ToolContext, job: ExportJob) {
-  const base = ctx.baseUrl().replace(/\/+$/, "");
-  return {
-    documentId: job.documentId,
-    exportId: job.exportId,
-    status: job.state,
-    ...(job.state === "done" ? { downloadUrl: `${base}/api/exports/${job.exportId}`, fileName: job.fileName, sizeKB: Math.round((job.bytes ?? 0) / 1024) } : {}),
-    ...(job.state === "failed" ? { error: job.error } : {}),
-    hint:
-      job.state === "done" ? "Give the user the downloadUrl (it expires after about 15 minutes)."
-      : job.state === "failed" ? "Tell the user the error. If it is a layout or setup problem, ask them to open the editor link and use Export PDF there."
-      : "Still working. Wait a few seconds, then call get_export_status.",
-  };
-}
-
-function registerExportTools(server: McpServer, ctx: ToolContext, exports: ExportService): void {
-  server.registerTool(
-    "export_pdf",
-    {
-      title: "Export the document as a PDF",
-      description:
-        "Use this when the user wants the finished PDF. It opens the document in the DocStudio editor on the server and exports it exactly like the Export PDF button. " +
-        "Takes about 15-60 seconds: if the answer is status 'queued' or 'running', wait a few seconds and call get_export_status. " +
-        "Exporting an unchanged document again returns the previous PDF. Incomplete documents can be exported; check get_document_status first.",
-      inputSchema: { documentId },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    ({ documentId: id }) =>
-      guarded(async () => {
-        const draft = await load(ctx, id);
-        let job: ExportJob;
-        try {
-          if (exports.wouldStart(draft)) ctx.quota?.beforeExport();
-          job = exports.request(draft);
-        } catch (error) {
-          if (error instanceof ExportBusyError) throw new ToolError(error.message);
-          throw error;
-        }
-        job = await exports.waitFor(job, ctx.exportWaitMs ?? 25_000);
-        const missing = buildStatus(draft).missingSections;
-        return ok({ ...exportPayload(ctx, job), ...(missing.length ? { warning: `Sections still empty: ${missing.join(", ")}` } : {}) });
-      }),
-  );
-
-  server.registerTool(
-    "get_export_status",
-    {
-      title: "Check a PDF export",
-      description: "Use this after export_pdf returned queued/running to see whether the PDF is ready and get its download link. Read-only.",
-      inputSchema: { documentId },
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    ({ documentId: id }) =>
-      guarded(async () => {
-        await load(ctx, id);
-        let job = exports.latestFor(id);
-        if (!job) throw new ToolError("No export has been started for this document in this server session. Call export_pdf.");
-        job = await exports.waitFor(job, Math.min(ctx.exportWaitMs ?? 25_000, 15_000));
-        return ok(exportPayload(ctx, job));
       }),
   );
 }

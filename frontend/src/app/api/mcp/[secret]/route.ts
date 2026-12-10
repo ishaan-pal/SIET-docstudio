@@ -1,9 +1,7 @@
 import { getAuthConfig } from "@/lib/auth/config";
 import { isAuthorizedSecret } from "@/lib/mcp/auth";
-import { signExportUrl } from "@/lib/auth/signed-url";
 import { baseUrlFor } from "@/lib/mcp/base-url";
 import { getDraftStore } from "@/lib/mcp/draft-store";
-import { getExportManager } from "@/lib/mcp/export-jobs";
 import { handleMcpRequest } from "@/lib/mcp/server";
 
 /**
@@ -16,13 +14,9 @@ async function handle(request: Request, context: { params: Promise<{ secret: str
   if (config.mode !== "secret") return new Response("Not found", { status: 404 });
   const { secret } = await context.params;
   if (!isAuthorizedSecret(secret)) return new Response("Not found", { status: 404 });
-  const linkSecret = process.env.EXPORT_URL_SECRET && process.env.EXPORT_URL_SECRET.length >= 24 ? process.env.EXPORT_URL_SECRET : null;
-  const base = baseUrlFor(request);
   return handleMcpRequest(request, {
     store: getDraftStore(),
-    baseUrl: () => base,
-    exports: getExportManager(),
-    downloadUrl: linkSecret ? (exportId) => signExportUrl(linkSecret, base, exportId) : undefined,
+    baseUrl: () => baseUrlFor(request),
   });
 }
 

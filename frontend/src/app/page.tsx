@@ -19,6 +19,7 @@ import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, 
 import { downloadDocumentPdf, pdfFileName } from "@/lib/export-pdf";
 import { draftStorageKey } from "@/lib/draft-storage";
 import { PaginationPlus } from "tiptap-pagination-plus";
+import { PaginationSettle } from "@/lib/pagination-settle";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TextAlign from "@tiptap/extension-text-align";
@@ -1298,6 +1299,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
           footerLeft: "",
           footerRight: "{page}",
         }),
+        PaginationSettle,
       ] : []),
     ],
     content: initialEditorContent,

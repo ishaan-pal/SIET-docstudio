@@ -10,6 +10,7 @@
  */
 
 import type { ChartSpec } from "./charts";
+import type { DiagramSpec } from "./diagram";
 
 export class ContentError extends Error {}
 
@@ -53,6 +54,28 @@ export function estimatePages(html: string): number {
   return Math.max(1, Math.ceil(wordCount(htmlToPlainText(html)) / 350));
 }
 
+const DIAGRAM_ID = /^[A-Za-z][A-Za-z0-9_-]{0,23}$/;
+
+/** Validates a diagram block payload before the draft is locked for append; the actual SVG is rendered later. */
+export function validateDiagramBlock(block: BlockInput, where: string): void {
+  const spec = block.diagram;
+  if (!spec) throw new ContentError(`${where}: a "diagram" block needs a "diagram" object (direction, nodes, edges).`);
+  if (spec.direction && spec.direction !== "TB" && spec.direction !== "LR") throw new ContentError(`${where}: diagram.direction must be "TB" or "LR".`);
+  if (!Array.isArray(spec.nodes) || spec.nodes.length < 2 || spec.nodes.length > 20) throw new ContentError(`${where}: diagram.nodes needs 2 to 20 nodes.`);
+  if (!Array.isArray(spec.edges) || spec.edges.length < 1 || spec.edges.length > 40) throw new ContentError(`${where}: diagram.edges needs 1 to 40 edges.`);
+  const ids = new Set<string>();
+  for (const node of spec.nodes) {
+    if (!DIAGRAM_ID.test(node.id)) throw new ContentError(`${where}: diagram node id "${node.id}" is invalid (start with a letter, then letters/digits/-/_).`);
+    if (ids.has(node.id)) throw new ContentError(`${where}: diagram node id "${node.id}" is used twice.`);
+    ids.add(node.id);
+    if (!cleanLine(node.label)) throw new ContentError(`${where}: diagram node "${node.id}" needs a label.`);
+  }
+  for (const edge of spec.edges) {
+    if (!ids.has(edge.from) || !ids.has(edge.to)) throw new ContentError(`${where}: diagram edge ${edge.from} -> ${edge.to} uses an unknown node id.`);
+    if (edge.from === edge.to) throw new ContentError(`${where}: diagram edge ${edge.from} -> ${edge.to} connects a node to itself.`);
+  }
+}
+
 /* ----------------------------------- chapters ----------------------------------- */
 
 export type BlockType = "paragraph" | "bullets" | "numbered" | "table" | "chart" | "diagram" | "figure_placeholder";
@@ -67,7 +90,7 @@ export type BlockInput = {
   header?: string[];
   rows?: string[][];
   chart?: ChartSpec;
-  mermaid?: string;
+  diagram?: DiagramSpec;
   note?: string;
 };
 export type SectionInput = { title: string; blocks: BlockInput[] };

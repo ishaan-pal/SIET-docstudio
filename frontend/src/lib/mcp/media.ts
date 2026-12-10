@@ -1,6 +1,6 @@
 import { ContentError, type BlockInput, type RenderedImage } from "./content-builders";
 import { renderChartSvg, renderPlaceholderSvg, svgDataUrl } from "./charts";
-import { renderMermaidSvg } from "./diagram-renderer";
+import { renderDiagramSvg } from "./diagram";
 
 export const MAX_IMAGE_DATA_URL = 260_000; // characters of base64 per image
 
@@ -30,8 +30,8 @@ export async function renderBlockImage(block: BlockInput): Promise<RenderedImage
     svg = renderChartSvg(block.chart);
     alt = `Chart: ${block.caption ?? ""}`.trim();
   } else if (block.type === "diagram") {
-    if (!block.mermaid) throw new ContentError('A "diagram" block needs "mermaid" source text.');
-    svg = await renderMermaidSvg(block.mermaid);
+    if (!block.diagram) throw new ContentError('A "diagram" block needs a "diagram" object (direction, nodes, edges).');
+    svg = renderDiagramSvg(block.diagram);
     alt = `Diagram: ${block.caption ?? ""}`.trim();
   } else if (block.type === "figure_placeholder") {
     svg = renderPlaceholderSvg(block.note ?? block.caption ?? "");

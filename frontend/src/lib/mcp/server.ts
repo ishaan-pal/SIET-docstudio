@@ -6,7 +6,7 @@ const INSTRUCTIONS =
   "SIET DocStudio builds SIET-format B.Tech documents (project report, seminar report, synopsis, practical file). " +
   "Sequence: list_document_types -> create_document -> set_cover_metadata -> set_front_matter (acknowledgements, abstract) -> " +
   "set_chapter_content per chapter -> set_references -> get_document_status -> give the user the editor link. " +
-  "For the finished file call export_pdf, then get_export_status until it returns a downloadUrl. " +
+  "To export the final PDF, tell the user to open the editor link and press Export PDF in the editor. " +
   "Never type section, table, figure or reference numbers; they are automatic. Use table / chart / diagram blocks where they help; real screenshots and the certificate scan are added in the editor.";
 
 export function createDocStudioMcpServer(ctx: ToolContext): McpServer {

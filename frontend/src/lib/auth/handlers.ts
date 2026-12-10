@@ -1,7 +1,6 @@
 import { ConfigError, getAuthConfig, type OAuthConfig } from "./config";
 import { authorizationUrl, exchangeCode, providerFor, randomToken } from "./oidc";
 import { clearSessionCookie, clearTransactionCookie, createSessionCookie, createTransactionCookie, readSession, readTransaction, type SessionUser } from "./session";
-import { isInternalRequest } from "./internal";
 import type { StoredDraft } from "../mcp/draft-model";
 
 /** Browser sign-in (OpenID Connect authorization code + PKCE). Thin Next route files call these. */
@@ -92,13 +91,11 @@ export async function handleMe(request: Request): Promise<Response> {
 
 /**
  * Who may read a draft in the browser:
- *  - our own headless exporter (internal header),
  *  - the signed-in owner (oauth mode),
  *  - anyone holding the id, but only for drafts that have no owner (secret mode, local development).
  * "notfound" is also returned for someone else's draft, so existence is not revealed.
  */
 export async function authorizeDraft(request: Request, draft: StoredDraft): Promise<"ok" | "unauthenticated" | "notfound"> {
-  if (isInternalRequest(request)) return "ok";
   let config;
   try { config = getAuthConfig(); } catch { return "notfound"; }
   if (config.mode === "secret") return draft.ownerId ? "notfound" : "ok";

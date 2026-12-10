@@ -3,6 +3,8 @@
  * downloads one PDF page per sheet. Pagination gaps are not part of a sheet.
  */
 
+import { REPAGINATE_EVENT } from "./pagination-settle";
+
 const LETTER = { height: 1056, mm: [215.9, 279.4] as const };
 const A4 = { height: 1123, mm: [210, 297] as const };
 const SCALE = 2;
@@ -132,12 +134,19 @@ function materializePageNumbers(shell: HTMLElement): void {
   });
 }
 
-function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number }> {
-  const origin = shell.getBoundingClientRect().top;
-  const gaps = [...shell.querySelectorAll<HTMLElement>(".rm-pagination-gap")].filter((gap) => {
+/** A chapter text that sits below its last page by more than this many px means the page count was too low. */
+const OVERFLOW_TOLERANCE_PX = 16;
+
+function visibleGaps(shell: HTMLElement): HTMLElement[] {
+  return [...shell.querySelectorAll<HTMLElement>(".rm-pagination-gap")].filter((gap) => {
     const style = getComputedStyle(gap);
     return style.display !== "none" && gap.getBoundingClientRect().height > 1;
   });
+}
+
+function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number }> {
+  const origin = shell.getBoundingClientRect().top;
+  const gaps = visibleGaps(shell);
   const slices: Array<{ top: number; height: number }> = [];
   let top = 0;
   for (const gap of gaps) {
@@ -153,6 +162,14 @@ function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number 
   if (remaining > 20) slices.push({ top: Math.round(top), height: Math.min(remaining, A4.height) });
   if (!slices.length) slices.push({ top: 0, height: Math.min(end || A4.height, A4.height) });
   return slices;
+}
+
+/** Pixels of chapter text below its last page. Above the tolerance, the last slice would be cut off in the PDF. */
+function lastPageOverflow(shell: HTMLElement): number {
+  const gaps = visibleGaps(shell);
+  const top = gaps.length ? gaps[gaps.length - 1].getBoundingClientRect().bottom - shell.getBoundingClientRect().top : 0;
+  const end = Math.max(shell.scrollHeight, shell.offsetHeight);
+  return Math.max(0, Math.round(end - top - A4.height));
 }
 
 function collectSheets(root: HTMLElement): Sheet[] {
@@ -317,9 +334,21 @@ export function pdfFileName(documentTitle: string, projectTitle: string): string
   return `${base || "Document"}.pdf`;
 }
 
+/** Waits for the layout, asks the chapter editors to paginate again while any chapter still overflows, and refuses to export a cut-off chapter. */
+async function settleLayout(root: HTMLElement): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await waitForExportReady(root);
+    const clipped = [...root.querySelectorAll<HTMLElement>("[data-export-paginated] .siet-paginated-shell")].filter((shell) => lastPageOverflow(shell) > OVERFLOW_TOLERANCE_PX);
+    if (!clipped.length) return;
+    window.dispatchEvent(new Event(REPAGINATE_EVENT));
+    await delay(200);
+  }
+  throw new Error("A chapter's last page could not be laid out, so the PDF would cut off its end. Open that chapter, wait a moment, and export again.");
+}
+
 /** Waits for layout, then downloads a PDF of every sheet in `root`. */
 export async function downloadDocumentPdf(root: HTMLElement, fileName: string, isCurrent: () => boolean = () => true): Promise<void> {
-  await waitForExportReady(root);
+  await settleLayout(root);
   if (!isCurrent() || !root.isConnected) return;
 
   const sheets = collectSheets(root);

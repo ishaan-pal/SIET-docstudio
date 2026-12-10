@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@tiptap/core": "3.34.0",
     "@tiptap/extension-image": "3.34.0",
@@ -21,10 +22,8 @@
     "jose": "^6.3.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.75.0",
-    "mermaid": "^12.4.1",
     "modern-screenshot": "^4.7.0",
     "next": "16.4.6",
-    "playwright": "1.63.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "tiptap-pagination-plus": "3.1.0",
