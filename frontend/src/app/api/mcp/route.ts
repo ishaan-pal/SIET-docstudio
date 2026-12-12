@@ -18,8 +18,6 @@ async function handle(request: Request): Promise<Response> {
     console.error("[mcp] configuration error", error);
     return new Response("The server is not configured.", { status: 503 });
   }
-  if (config.mode !== "oauth") return new Response("Not found", { status: 404 });
-
   const auth = await authenticateMcp(request, config);
   if (auth instanceof Response) return auth;
   if (!limiter("mcp", config.requestsPerMinute, 60_000).take(auth.userId)) {

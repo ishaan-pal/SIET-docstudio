@@ -36,11 +36,11 @@ import { DRAFT_ID_PATTERN, DraftNotFoundError, newDraftId, type DraftStore } fro
 export type ToolContext = {
   store: DraftStore;
   baseUrl: () => string;
-  /** Signed-in account (oauth mode). Drafts are only visible to their owner; null in local secret mode. */
-  userId?: string | null;
+  /** Authenticated account. Drafts are only visible to their owner. */
+  userId: string;
   quota?: { beforeCreate(): Promise<void> };
-  /** OAuth mode only: the WWW-Authenticate challenge (with resource_metadata) returned if a tool ever runs without a signed-in user. */
-  authChallenge?: string;
+  /** WWW-Authenticate challenge (with resource_metadata) returned if a tool ever runs without a signed-in user. */
+  authChallenge: string;
 };
 
 class ToolError extends Error {}
@@ -50,8 +50,8 @@ type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredCo
 const ok = (data: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
 const fail = (message: string): ToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
 
-/** Per-tool security metadata for ChatGPT: OAuth in production, none in local secret mode. */
-const securityMeta = (ctx: ToolContext) => ({ securitySchemes: ctx.authChallenge ? [{ type: "oauth2", scopes: [] }] : [{ type: "noauth" }] });
+/** Per-tool security metadata for ChatGPT. */
+const securityMeta = (_ctx: ToolContext) => ({ securitySchemes: [{ type: "oauth2", scopes: [] }] });
 
 /** Runs a tool body, turning expected problems into readable tool errors instead of protocol errors. */
 async function guarded(ctx: ToolContext, body: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -133,7 +133,7 @@ function linkFor(ctx: ToolContext, draft: StoredDraft): string {
 async function load(ctx: ToolContext, id: string): Promise<StoredDraft> {
   const draft = await ctx.store.get(id);
   // Someone else's draft looks exactly like a missing one.
-  const visible = draft && (ctx.userId ? draft.ownerId === ctx.userId : !draft.ownerId);
+  const visible = draft && draft.ownerId === ctx.userId;
   if (!draft || !visible) throw new ToolError("No document with that id. Call create_document first, or check the documentId.");
   return draft;
 }
@@ -264,7 +264,7 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
       guarded(ctx, async () => {
         await ctx.quota?.beforeCreate();
         const draft = newDraft(newDraftId(), kind as DocumentKind);
-        if (ctx.userId) draft.ownerId = ctx.userId;
+        draft.ownerId = ctx.userId;
         if (projectTitle) draft.metadata.projectTitle = projectTitle;
         await ctx.store.create(draft);
         return ok({

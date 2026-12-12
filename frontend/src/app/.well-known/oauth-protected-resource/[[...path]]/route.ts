@@ -8,7 +8,6 @@ import { protectedResourceMetadata } from "@/lib/auth/mcp-auth";
 export async function GET(_request: Request, context: { params: Promise<{ path?: string[] }> }): Promise<Response> {
   let config;
   try { config = getAuthConfig(); } catch { return new Response("Not found", { status: 404 }); }
-  if (config.mode !== "oauth") return new Response("Not found", { status: 404 });
   const { path } = await context.params;
   const suffix = path?.length ? `/${path.join("/")}` : "";
   if (suffix !== "" && suffix !== new URL(config.mcpResource).pathname.replace(/\/+$/, "")) return new Response("Not found", { status: 404 });

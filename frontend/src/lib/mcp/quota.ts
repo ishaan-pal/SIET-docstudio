@@ -5,8 +5,7 @@ import type { DraftStore } from "./draft-store";
 /** Per-user limits so one account cannot fill the disk. */
 export type Quota = { beforeCreate(): Promise<void> };
 
-export function quotaFor(config: AuthConfig, store: DraftStore, userId: string | null): Quota | undefined {
-  if (!userId) return undefined;
+export function quotaFor(config: AuthConfig, store: DraftStore, userId: string): Quota {
   return {
     async beforeCreate() {
       if ((await store.countByOwner(userId)) >= config.maxDraftsPerUser) {

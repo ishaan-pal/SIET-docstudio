@@ -7,9 +7,8 @@ import type { StoredDraft } from "../mcp/draft-model";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-function oauthConfig(): OAuthConfig | null {
-  const config = getAuthConfig();
-  return config.mode === "oauth" ? config : null;
+function oauthConfig(): OAuthConfig {
+  return getAuthConfig();
 }
 
 function page(status: number, title: string, message: string, extra?: HeadersInit): Response {
@@ -27,14 +26,12 @@ export function safeNext(value: string | null): string {
 }
 
 export async function currentUser(request: Request): Promise<SessionUser | null> {
-  const config = oauthConfig();
-  return config ? readSession(config, request) : null;
+  return readSession(oauthConfig(), request);
 }
 
 export async function handleLogin(request: Request): Promise<Response> {
-  let config: OAuthConfig | null;
+  let config: OAuthConfig;
   try { config = oauthConfig(); } catch (error) { console.error("[auth]", error); return page(503, "Sign-in is not configured", "The server's sign-in settings are incomplete."); }
-  if (!config) return page(404, "Sign-in is not enabled", "This DocStudio server runs without accounts.");
   try {
     const { metadata } = await providerFor(config);
     const tx = { state: randomToken(), nonce: randomToken(), verifier: randomToken(48), next: safeNext(new URL(request.url).searchParams.get("next")) };
@@ -48,9 +45,8 @@ export async function handleLogin(request: Request): Promise<Response> {
 }
 
 export async function handleCallback(request: Request): Promise<Response> {
-  let config: OAuthConfig | null;
+  let config: OAuthConfig;
   try { config = oauthConfig(); } catch { return page(503, "Sign-in is not configured", "The server's sign-in settings are incomplete."); }
-  if (!config) return page(404, "Sign-in is not enabled", "This DocStudio server runs without accounts.");
   const params = new URL(request.url).searchParams;
   const clear = { "Set-Cookie": clearTransactionCookie(config) };
   if (params.get("error")) return page(400, "Sign-in was not completed", "The sign-in provider reported a problem or you cancelled. Please try again.", clear);
@@ -77,7 +73,6 @@ export async function handleCallback(request: Request): Promise<Response> {
 
 export async function handleLogout(request: Request): Promise<Response> {
   const config = oauthConfig();
-  if (!config) return page(404, "Sign-in is not enabled", "This DocStudio server runs without accounts.");
   void request;
   const headers = new Headers({ Location: "/", ...NO_STORE });
   headers.append("Set-Cookie", clearSessionCookie(config));
@@ -90,16 +85,14 @@ export async function handleMe(request: Request): Promise<Response> {
 }
 
 /**
- * Who may read a draft in the browser:
- *  - the signed-in owner (oauth mode),
- *  - anyone holding the id, but only for drafts that have no owner (secret mode, local development).
- * "notfound" is also returned for someone else's draft, so existence is not revealed.
+ * Only the signed-in owner may read a draft. "notfound" is also returned for another user's
+ * or ownerless draft, so neither can be discovered through this endpoint.
  */
 export async function authorizeDraft(request: Request, draft: StoredDraft): Promise<"ok" | "unauthenticated" | "notfound"> {
   let config;
   try { config = getAuthConfig(); } catch { return "notfound"; }
-  if (config.mode === "secret") return draft.ownerId ? "notfound" : "ok";
   const user = await readSession(config, request);
+  if (!draft.ownerId) return "notfound";
   if (!user) return "unauthenticated";
   return draft.ownerId === user.sub ? "ok" : "notfound";
 }

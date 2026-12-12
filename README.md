@@ -49,7 +49,13 @@ pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). The public homepage is available without signing in; protected drafts and MCP access require Auth0 OAuth.
+
+## Authentication and MCP
+
+The application uses Auth0 OAuth for browser sessions and Bearer-token authentication for the Streamable HTTP MCP endpoint at `/api/mcp`. Configure the confidential Auth0 client and Google Social Connection, then set `APP_BASE_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `AUTH_SECRET` in `frontend/.env.local`. `MCP_RESOURCE` is optional and defaults to `${APP_BASE_URL}/api/mcp`.
+
+Google registration is open when `ALLOWED_USER_IDS` is unset. Set it only when an administrator needs to restrict access to specific Auth0 subject IDs. There is no secret-in-URL MCP connector or anonymous access to protected drafts. Give MCP clients the canonical URL `https://<host>/api/mcp` and complete the OAuth authorization flow.
 
 Editing and PDF export run in the browser. The API is optional: it serves a health check and the document metadata schema.
 
@@ -86,7 +92,7 @@ frontend/   Next.js editor, PDF export, and the writing-help route
 backend/    FastAPI service
 ```
 
-Each draft is stored in `localStorage` on the machine where it was written. Writing help is the only network call from the editor: it sends the fields for that page to Groq.
+Browser-authored documents remain in browser storage. Documents created through MCP are persisted by the server and can be opened in the editor by their authenticated owner. Writing help sends the fields for that page to Groq.
 
 ## Contributors
 

@@ -49,7 +49,7 @@ export type BrowserDraft = {
 export type StoredDraft = BrowserDraft & {
   id: string;
   kind: DocumentKind;
-  /** `sub` of the account that created the draft (oauth mode). Drafts without an owner are only reachable in local secret mode. */
+  /** `sub` of the account that created the draft. Ownerless drafts are inaccessible. */
   ownerId?: string;
   createdAt: string;
   updatedAt: string;

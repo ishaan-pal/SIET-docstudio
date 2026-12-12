@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { StoredDraft } from "./draft-model";
 
-/** 128-bit random id (22 base64url characters). It is also the access capability of the draft until real auth exists (Phase 3). */
+/** 128-bit random id (22 base64url characters). Authentication and ownership are still required to access a draft. */
 export const DRAFT_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 export const newDraftId = (): string => randomBytes(16).toString("base64url");
 

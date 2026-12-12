@@ -7,7 +7,7 @@ const notFound = () => Response.json({ error: "Not found" }, { status: 404, head
 
 /**
  * The draft in the exact shape the editor keeps in localStorage.
- * oauth mode: only its signed-in owner (401 when not signed in); local secret mode: anyone with the random id.
+ * Only its signed-in owner may read a draft. Ownerless and other-user drafts are indistinguishable from missing drafts.
  */
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await context.params;
