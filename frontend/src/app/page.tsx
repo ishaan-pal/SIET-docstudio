@@ -14,6 +14,7 @@ import { TocPage } from "@/components/TocPage";
 import { ListPage } from "@/components/ListPage";
 import { CHAPTER_LAYOUT_VERSION, DOCUMENT_CHAPTERS, buildDocumentSections, chapterCoverageText, initialChapterPageCounts, migrateDraftChapters, type DocumentKind, type Group, type SectionDef } from "@/lib/document-structure";
 import { ReferenceNumbering } from "@/lib/reference-numbering";
+import { McpIntegration } from "@/components/McpIntegration";
 import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind, type ListRow } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages, type TocPageSources, type TocRow } from "@/lib/toc";
 import { downloadDocumentPdf, pdfFileName } from "@/lib/export-pdf";
@@ -2179,6 +2180,8 @@ function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void 
             );
           })}
         </section>
+
+        <McpIntegration />
 
         <footer className="document-home-footer">
           <span><ShieldCheck size={14} /> Your drafts are saved locally in this browser.</span>
