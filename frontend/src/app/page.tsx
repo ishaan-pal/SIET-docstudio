@@ -2248,6 +2248,9 @@ export default function Home() {
     setSelectedDocument(null);
   };
   const [saveState, setSaveState] = useState("All changes saved");
+  const [centralDraftId, setCentralDraftId] = useState<string | null>(null);
+  const centralVersion = useRef<number | null>(null);
+  const centralSaveQueue = useRef<Promise<void>>(Promise.resolve());
   const [loaded, setLoaded] = useState(false);
   const [showInspector, setShowInspector] = useState(true);
   const [showSections, setShowSections] = useState(true);
@@ -2334,6 +2337,20 @@ export default function Home() {
 
     try {
       const raw = localStorage.getItem(draftStorageKey(selectedDocument));
+      const centralRaw = localStorage.getItem(`siet-docstudio-central-${selectedDocument}`);
+      if (centralRaw) {
+        const central = JSON.parse(centralRaw) as { id?: unknown; version?: unknown };
+        if (typeof central.id === "string" && Number.isInteger(central.version)) {
+          setCentralDraftId(central.id);
+          centralVersion.current = Number(central.version);
+        } else {
+          setCentralDraftId(null);
+          centralVersion.current = null;
+        }
+      } else {
+        setCentralDraftId(null);
+        centralVersion.current = null;
+      }
       if (raw) {
         const parsed = JSON.parse(raw);
         // A draft saved under the original five-chapter layout is carried over to this document's current chapters.
@@ -2464,17 +2481,34 @@ export default function Home() {
 
   useEffect(() => {
     if (!loaded || !selectedDocument) return;
-    setSaveState("Saving...");
+    setSaveState(centralDraftId ? "Saving locally and to server…" : "Saving...");
     const timer = window.setTimeout(() => {
+      const draft = { metadata, contentMap, chapterPageCounts, headingPages, chapterLayout: CHAPTER_LAYOUT_VERSION };
+      let savedLocally = true;
       try {
-        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify({ metadata, contentMap, chapterPageCounts, headingPages, chapterLayout: CHAPTER_LAYOUT_VERSION }));
-        setSaveState("Saved locally");
-      } catch {
-        setSaveState("Could not save locally");
+        localStorage.setItem(draftStorageKey(selectedDocument), JSON.stringify(draft));
+      } catch { savedLocally = false; }
+      if (!centralDraftId) {
+        setSaveState(savedLocally ? "Saved locally" : "Could not save locally");
+        return;
       }
+      centralSaveQueue.current = centralSaveQueue.current.catch(() => undefined).then(async () => {
+        const version = centralVersion.current;
+        if (version === null) throw new Error("The server revision is unavailable. Reopen this document from its import link.");
+        const response = await fetch(`/api/drafts/${encodeURIComponent(centralDraftId)}`, {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version, draft }),
+        });
+        const result = await response.json().catch(() => ({})) as { version?: number; error?: string };
+        if (!response.ok || !Number.isInteger(result.version)) throw new Error(result.error || "The server could not save this document.");
+        centralVersion.current = Number(result.version);
+        try { localStorage.setItem(`siet-docstudio-central-${selectedDocument}`, JSON.stringify({ id: centralDraftId, version: centralVersion.current })); } catch { /* server copy is already saved */ }
+        setSaveState(savedLocally ? "Saved to server" : "Saved to server; local backup unavailable");
+      }).catch((error: unknown) => {
+        setSaveState(error instanceof Error ? `Server save failed: ${error.message}` : "Server save failed");
+      });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [metadata, contentMap, chapterPageCounts, headingPages, loaded, selectedDocument]);
+  }, [metadata, contentMap, chapterPageCounts, headingPages, loaded, selectedDocument, centralDraftId]);
 
   useEffect(() => {
     if (selectedDocument === null) return;

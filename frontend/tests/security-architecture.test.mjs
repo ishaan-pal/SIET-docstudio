@@ -19,4 +19,19 @@ test("only the canonical OAuth MCP route exists and the eight tools remain regis
     "get_document_status",
     "get_editor_link",
   ]) assert.match(tools, new RegExp(`\\"${name}\\"`));
+  assert.match(tools, /draft\.ownerId = ctx\.userId/);
+  assert.match(tools, /await ctx\.store\.create\(draft\)/);
+  assert.match(tools, /await ctx\.store\.update\(id,/);
+});
+
+test("the browser editor autosaves imported documents through an authenticated revisioned endpoint", () => {
+  const editor = readFileSync(new URL("../src/app/page.tsx", import.meta.url), "utf8");
+  assert.match(editor, /method: "PUT"/);
+  assert.match(editor, /centralVersion\.current/);
+  assert.match(editor, /Server save failed/);
+  const route = readFileSync(new URL("../src/app/api/drafts/[id]/route.ts", import.meta.url), "utf8");
+  assert.match(route, /export async function PUT/);
+  assert.match(route, /authorizeDraft\(request, existing\)/);
+  assert.match(route, /Number\(body\.version\)/);
+  assert.match(route, /status: 409/);
 });

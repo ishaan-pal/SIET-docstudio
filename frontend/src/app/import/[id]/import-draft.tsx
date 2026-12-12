@@ -6,7 +6,7 @@ import { ArrowLeft, FileText } from "lucide-react";
 import type { DocumentKind } from "@/lib/document-structure";
 import { draftStorageKey } from "@/lib/draft-storage";
 
-type Payload = { kind: DocumentKind; title: string; updatedAt: string; draft: Record<string, unknown> };
+type Payload = { kind: DocumentKind; title: string; updatedAt: string; version: number; draft: Record<string, unknown> };
 type Phase =
   | { name: "loading" }
   | { name: "error"; message: string }
@@ -37,11 +37,12 @@ export default function ImportDraft() {
   const apply = (payload: Payload) => {
     try {
       localStorage.setItem(draftStorageKey(payload.kind), JSON.stringify(payload.draft));
+      localStorage.setItem(`siet-docstudio-central-${payload.kind}`, JSON.stringify({ id: params.id, version: payload.version }));
     } catch {
       setPhase({ name: "error", message: "This browser could not store the draft (storage is full or blocked)." });
       return;
     }
-    window.location.replace(`/?open=${payload.kind}`);
+    window.location.replace(`/?open=${payload.kind}&draft=${encodeURIComponent(params.id)}`);
   };
 
   useEffect(() => {

@@ -53,6 +53,8 @@ export type StoredDraft = BrowserDraft & {
   ownerId?: string;
   createdAt: string;
   updatedAt: string;
+  /** Database optimistic concurrency revision. */
+  version: number;
 };
 
 export function newDraft(id: string, kind: DocumentKind, now: Date = new Date()): StoredDraft {
@@ -62,6 +64,7 @@ export function newDraft(id: string, kind: DocumentKind, now: Date = new Date())
     kind,
     createdAt: stamp,
     updatedAt: stamp,
+    version: 1,
     metadata: {
       projectTitle: "",
       documentLabel: DOCUMENT_TITLES[kind],

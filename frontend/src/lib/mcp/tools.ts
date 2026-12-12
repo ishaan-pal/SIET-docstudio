@@ -31,7 +31,7 @@ import {
   sectionsFor,
   type StoredDraft,
 } from "./draft-model";
-import { DRAFT_ID_PATTERN, DraftNotFoundError, newDraftId, type DraftStore } from "./draft-store";
+import { DatabaseConfigError, DRAFT_ID_PATTERN, DraftNotFoundError, newDraftId, type DraftStore } from "./draft-store";
 
 export type ToolContext = {
   store: DraftStore;
@@ -66,6 +66,7 @@ async function guarded(ctx: ToolContext, body: () => Promise<ToolResult>): Promi
   try {
     return await body();
   } catch (error) {
+    if (error instanceof DatabaseConfigError) return fail(error.message);
     if (error instanceof ToolError || error instanceof ContentError || error instanceof DraftNotFoundError) return fail(error.message);
     console.error("[mcp] unexpected tool error", error);
     return fail("Unexpected server error. Nothing was changed; try again.");
