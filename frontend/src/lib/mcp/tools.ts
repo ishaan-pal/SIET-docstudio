@@ -39,17 +39,30 @@ export type ToolContext = {
   /** Signed-in account (oauth mode). Drafts are only visible to their owner; null in local secret mode. */
   userId?: string | null;
   quota?: { beforeCreate(): Promise<void> };
+  /** OAuth mode only: the WWW-Authenticate challenge (with resource_metadata) returned if a tool ever runs without a signed-in user. */
+  authChallenge?: string;
 };
 
 class ToolError extends Error {}
 
-type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean };
+type ToolResult = { content: Array<{ type: "text"; text: string }>; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
 
 const ok = (data: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }], structuredContent: data });
 const fail = (message: string): ToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
 
+/** Per-tool security metadata for ChatGPT: OAuth in production, none in local secret mode. */
+const securityMeta = (ctx: ToolContext) => ({ securitySchemes: ctx.authChallenge ? [{ type: "oauth2", scopes: [] }] : [{ type: "noauth" }] });
+
 /** Runs a tool body, turning expected problems into readable tool errors instead of protocol errors. */
-async function guarded(body: () => Promise<ToolResult>): Promise<ToolResult> {
+async function guarded(ctx: ToolContext, body: () => Promise<ToolResult>): Promise<ToolResult> {
+  // Tool-level OAuth linking: ChatGPT shows its sign-in prompt when a result carries this challenge.
+  if (ctx.authChallenge && !ctx.userId) {
+    return {
+      isError: true,
+      content: [{ type: "text", text: "Sign in to DocStudio to use this tool." }],
+      _meta: { "mcp/www_authenticate": [`${ctx.authChallenge}, error="insufficient_scope", error_description="You need to login to continue"`] },
+    } as ToolResult;
+  }
   try {
     return await body();
   } catch (error) {
@@ -207,9 +220,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         "Use this first to see which SIET document types can be created (project-report, seminar-report, synopsis, practical-file), " +
         "their chapters (ids chapter1, chapter2, ...) and the formatting rules. Read-only.",
       annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     () =>
-      guarded(async () =>
+      guarded(ctx, async () =>
         ok({
           documentTypes: DOCUMENT_KINDS.map((kind) => ({
             kind,
@@ -244,9 +258,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         projectTitle: shortText("projectTitle").optional().describe("Optional. Title shown on the cover page."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ kind, projectTitle }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         await ctx.quota?.beforeCreate();
         const draft = newDraft(newDraftId(), kind as DocumentKind);
         if (ctx.userId) draft.ownerId = ctx.userId;
@@ -288,9 +303,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         certificatePage: z.enum(["on", "off"]).optional().describe("Practical file only: include the certificate page."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id, ...fields }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         const entries = Object.entries(fields).filter(([, value]) => value !== undefined) as Array<[string, string]>;
         if (entries.length === 0) throw new ToolError("Pass at least one field to change.");
         await load(ctx, id);
@@ -322,9 +338,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         abbreviations: z.array(z.object({ abbreviation: z.string().max(30), meaning: z.string().max(200) })).max(80).optional().describe("Abbreviations only."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id, section, paragraphs, keywords, abbreviations }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         await load(ctx, id);
         let value: string;
         let warnings: string[] = [];
@@ -365,9 +382,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         mode: z.enum(["replace", "append"]).optional().describe("Default replace."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id, chapterId, sections, mode }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         const existing = await load(ctx, id);
         const chapters = chapterInfo(existing.kind);
         const chapter = chapters.find((candidate) => candidate.id === chapterId);
@@ -435,9 +453,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         mode: z.enum(["replace", "append"]).optional().describe("Default replace."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id, entries, mode }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         await load(ctx, id);
         const built = buildReferencesHtml(entries);
         let html = "";
@@ -458,9 +477,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         "Read-only. Call it before telling the user the document is ready.",
       inputSchema: { documentId },
       annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         const draft = await load(ctx, id);
         return ok({
           documentId: draft.id,
@@ -483,9 +503,10 @@ export function registerDocStudioTools(server: McpServer, ctx: ToolContext): voi
         "DocStudio asks before replacing a draft of the same type already stored in that browser. Read-only.",
       inputSchema: { documentId },
       annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: securityMeta(ctx),
     },
     ({ documentId: id }) =>
-      guarded(async () => {
+      guarded(ctx, async () => {
         const draft = await load(ctx, id);
         return ok({
           documentId: id,

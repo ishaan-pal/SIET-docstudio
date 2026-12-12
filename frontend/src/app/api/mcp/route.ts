@@ -1,5 +1,5 @@
 import { getAuthConfig } from "@/lib/auth/config";
-import { authenticateMcp } from "@/lib/auth/mcp-auth";
+import { authenticateMcp, metadataUrl } from "@/lib/auth/mcp-auth";
 import { limiter } from "@/lib/auth/rate-limit";
 import { getDraftStore } from "@/lib/mcp/draft-store";
 import { quotaFor } from "@/lib/mcp/quota";
@@ -32,6 +32,7 @@ async function handle(request: Request): Promise<Response> {
     baseUrl: () => config.publicUrl,
     userId: auth.userId,
     quota: quotaFor(config, store, auth.userId),
+    authChallenge: `Bearer resource_metadata="${metadataUrl(config)}"`,
   });
 }
 
