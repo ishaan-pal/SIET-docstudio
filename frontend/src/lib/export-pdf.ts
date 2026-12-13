@@ -159,8 +159,8 @@ function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number 
   }
   const end = Math.max(shell.scrollHeight, shell.offsetHeight);
   const remaining = Math.round(end - top);
-  if (remaining > 20) slices.push({ top: Math.round(top), height: Math.min(remaining, A4.height) });
-  if (!slices.length) slices.push({ top: 0, height: Math.min(end || A4.height, A4.height) });
+  if (remaining > 20) slices.push({ top: Math.round(top), height: Math.min(remaining, LETTER.height) });
+  if (!slices.length) slices.push({ top: 0, height: Math.min(end || LETTER.height, LETTER.height) });
   return slices;
 }
 
@@ -169,7 +169,7 @@ function lastPageOverflow(shell: HTMLElement): number {
   const gaps = visibleGaps(shell);
   const top = gaps.length ? gaps[gaps.length - 1].getBoundingClientRect().bottom - shell.getBoundingClientRect().top : 0;
   const end = Math.max(shell.scrollHeight, shell.offsetHeight);
-  return Math.max(0, Math.round(end - top - A4.height));
+  return Math.max(0, Math.round(end - top - LETTER.height));
 }
 
 function collectSheets(root: HTMLElement): Sheet[] {
@@ -237,6 +237,8 @@ function freezeFields(source: HTMLElement, clone: HTMLElement): void {
     replacement.style.fontStyle = computed.fontStyle;
     replacement.style.lineHeight = computed.lineHeight;
     replacement.style.letterSpacing = computed.letterSpacing;
+    replacement.style.textIndent = computed.textIndent;
+    replacement.style.wordSpacing = computed.wordSpacing;
     replacement.style.textAlign = computed.textAlign;
     replacement.style.textTransform = computed.textTransform;
     replacement.style.color = computed.color;
@@ -277,7 +279,7 @@ async function rasterize(sheet: Sheet, hostParent: HTMLElement, domToCanvas: Dom
   const host = document.createElement("div");
   host.className = "pdf-raster-host";
   host.style.cssText = `width:${sheet.width}px;height:${sheet.height}px;overflow:hidden;background:#ffffff;position:relative;`;
-  host.appendChild(cloneForCapture(sheet.element, sheet.top, sheet.paper === "letter"));
+  host.appendChild(cloneForCapture(sheet.element, sheet.top, Boolean(sheet.pageNumber)));
   hostParent.appendChild(host);
   try {
     return await domToCanvas(host, {

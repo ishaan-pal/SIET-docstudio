@@ -827,14 +827,13 @@ function AbstractPage({
 
 // SIET_CONTINUOUS_PAGINATION_V1
 const SIET_PAGE = {
-  // SIET_A4_PHYSICAL_WIDTH_AND_SECTION_ACTION_ALIGNMENT_V1
-  width: 794,
-  height: 1123,
+  width: 816,
+  height: 1056,
   gap: 28,
   top: 66.5,
-  right: 96,
+  right: 70,
   bottom: 96,
-  left: 144,
+  left: 105,
 };
 
 /**
@@ -2471,7 +2470,7 @@ export default function Home() {
     () => (exporting || activeId === "tables" ? paginateList(buildListRows("tables", { sections, contentMap })) : []),
     [exporting, activeId, sections, contentMap],
   );
-  const isLetter = activeId === "cover" || activeId === "declaration" || activeId === "certificate" || activeId === "acknowledgements" || activeId === "abstract" || activeId === "toc" || activeId === "figures" || activeId === "tables";
+  const isLetter = true;
   const started = activeSectionList.filter((s) =>
     s.id === "certificate" ? Boolean(certImage) :
     s.id === "cover" || s.id === "declaration" ? (Object.keys(metadata) as Array<keyof Metadata>).some((key) => key !== "documentLabel" && metadata[key] !== defaultMetadata[key]) :
