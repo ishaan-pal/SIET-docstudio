@@ -179,14 +179,26 @@ function collectSheets(root: HTMLElement): Sheet[] {
       const shell = section.querySelector<HTMLElement>(".siet-paginated-shell");
       if (!shell) continue;
       const width = Math.round(shell.offsetWidth) || 794;
+      const startPage = Number(section.getAttribute("data-page-start")) || 1;
+      let chapterPage = 0;
       for (const slice of chapterSlices(shell)) {
-        sheets.push({ element: shell, paper: "a4", top: slice.top, width, height: slice.height, chunkable: true });
+        sheets.push({
+          element: shell,
+          paper: "a4",
+          top: slice.top,
+          width,
+          height: slice.height,
+          chunkable: true,
+          pageNumber: String(startPage + chapterPage),
+        });
+        chapterPage += 1;
       }
       continue;
     }
     // Roman numbers of this section's pages: "vi" then "vii" for a list that runs onto a second page.
     // The cover and the contents page carry no number.
     const firstNumber = section.getAttribute("data-export-id") === "cover" ? 0 : fromRoman((section.getAttribute("data-page-label") ?? "").split("–")[0]);
+    const fixedNumber = Number(section.getAttribute("data-export-page-number")) || 0;
     let pageIndex = 0;
     for (const page of section.querySelectorAll<HTMLElement>(".a4-page")) {
       if (page.classList.contains("cert-page-off")) continue;
@@ -194,7 +206,11 @@ function collectSheets(root: HTMLElement): Sheet[] {
       const paper = paperOf(width);
       const pageHeight = paper === "letter" ? LETTER.height : A4.height;
       const height = Math.round(page.getBoundingClientRect().height);
-      const numberFor = () => (paper === "letter" && firstNumber ? toRoman(firstNumber + pageIndex) : undefined);
+      const numberFor = () => {
+        if (paper !== "letter") return undefined;
+        if (fixedNumber) return String(fixedNumber + pageIndex);
+        return firstNumber ? toRoman(firstNumber + pageIndex) : undefined;
+      };
       if (height <= pageHeight + 2) {
         sheets.push({ element: page, paper, top: 0, width, height: height || pageHeight, pageNumber: numberFor() });
         pageIndex += 1;
@@ -266,7 +282,7 @@ function cloneForCapture(source: HTMLElement, shiftY: number, hidePageNumber = f
   clone.querySelectorAll<HTMLElement>("[contenteditable]").forEach((node) => node.removeAttribute("contenteditable"));
   clone.querySelectorAll<HTMLElement>("[spellcheck]").forEach((node) => node.setAttribute("spellcheck", "false"));
   if (hidePageNumber) {
-    clone.querySelectorAll<HTMLElement>(".decl-pageno, .paper-page-number").forEach((node) => { node.style.visibility = "hidden"; });
+    clone.querySelectorAll<HTMLElement>(".decl-pageno, .paper-page-number, .rm-page-footer").forEach((node) => { node.style.visibility = "hidden"; });
   }
   clone.style.margin = "0";
   clone.style.boxShadow = "none";

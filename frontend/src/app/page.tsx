@@ -1879,6 +1879,7 @@ function PdfExportDocument({
             data-page-label={section.page}
             {...(paginated ? { "data-export-paginated": "" } : {})}
             {...(isEditor ? { "data-export-editor": "" } : {})}
+            {...(section.group === "Back matter" ? { "data-export-page-number": String(tocSources.backPages[section.id] ?? "") } : {})}
           >
             {section.id === "cover" ? <CoverPage metadata={metadata} setMetadata={ignoreMetadata} documentTitle={documentTitle} />
               : section.id === "declaration" ? <DeclarationPage metadata={metadata} setMetadata={ignoreMetadata} certificationMode={certificationModeFor(documentKind)} />
