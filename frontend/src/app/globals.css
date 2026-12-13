@@ -1105,7 +1105,7 @@
 .document-prose h2 {
   font-family: "Times New Roman", Times, serif;
   font-size: 12pt;
-  line-height: 1.5;
+  line-height: 1;
   font-weight: 700;
   font-style: normal;
   text-align: left !important;
@@ -1248,7 +1248,7 @@
 .document-prose h2 {
   font-family: "Times New Roman", Times, serif !important;
   font-size: 12pt !important;
-  line-height: 1.5 !important;
+  line-height: 1 !important;
   font-weight: 700 !important;
   font-style: normal !important;
   text-align: left !important;
@@ -2582,9 +2582,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--toc-page-column);
   align-items: center;
-  height: var(--toc-row-height);
+  min-height: var(--toc-row-height);
+  height: auto;
   font-size: 16px;
-  line-height: 1.2;
+  line-height: 1;
   font-weight: 400;
 }
 
@@ -2596,10 +2597,11 @@
 .toc-row > .toc-page { text-align: center; }
 
 .toc-text {
+  flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1;
 }
 
 /* Numbered sections: indented, number in its own column. */

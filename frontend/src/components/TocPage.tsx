@@ -55,12 +55,13 @@ const styles = {
     display: "grid",
     gridTemplateColumns: `minmax(0, 1fr) ${TOC_LAYOUT.pageColumnWidth}px`,
     alignItems: "center",
-    height: TOC_LAYOUT.rowHeight,
+    minHeight: TOC_LAYOUT.rowHeight,
+    lineHeight: 1,
     fontWeight: 400,
   } satisfies CSSProperties,
   label: { display: "flex", alignItems: "baseline", minWidth: 0 } satisfies CSSProperties,
   number: { flex: `0 0 ${TOC_LAYOUT.subRowNumberWidth}px` } satisfies CSSProperties,
-  text: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } satisfies CSSProperties,
+  text: { flex: "1 1 0", minWidth: 0, lineHeight: 1, overflowWrap: "anywhere", whiteSpace: "normal" } satisfies CSSProperties,
   pageNumber: { textAlign: "center" } satisfies CSSProperties,
 } as const;
 

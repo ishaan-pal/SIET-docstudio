@@ -55,6 +55,7 @@ export const TOC_LAYOUT = {
   continuationTop: 66.5,
   bottomMargin: 96,
   rowHeight: 35,
+  rowLineHeight: 16,
   pageColumnWidth: 96,
   subRowIndent: 16,
   subRowNumberWidth: 36,
@@ -225,18 +226,49 @@ export const TOC_CAPACITY = {
 export function paginateToc(rows: readonly TocRow[]): TocRow[][] {
   const pages: TocRow[][] = [];
   let current: TocRow[] = [];
-  let capacity = TOC_CAPACITY.first;
+  let usedHeight = 0;
+  let availableHeight = TOC_LAYOUT.pageHeight - TOC_LAYOUT.bottomMargin - TOC_LAYOUT.firstRowsTop - TOC_LAYOUT.rowHeight;
+  const measure = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
   const flush = () => {
     pages.push(current);
     current = [];
-    capacity = TOC_CAPACITY.rest;
+    usedHeight = 0;
+    availableHeight = TOC_LAYOUT.pageHeight - TOC_LAYOUT.bottomMargin - TOC_LAYOUT.continuationTop;
+  };
+
+  const rowHeight = (row: TocRow) => {
+    const textWidth = TOC_LAYOUT.width - TOC_LAYOUT.pageColumnWidth - (row.kind === "section" ? TOC_LAYOUT.subRowIndent + TOC_LAYOUT.subRowNumberWidth : 0) - 8;
+    const fontWeight = row.kind === "chapter" || row.kind === "back" ? 700 : 400;
+    if (measure) measure.font = `${fontWeight} 16px "Times New Roman", Times, serif`;
+    const textWidthOf = (text: string) => measure?.measureText(text).width ?? text.length * 8;
+    let lines = 1;
+    let lineWidth = 0;
+    for (const word of row.label.trim().split(/\s+/).filter(Boolean)) {
+      const wordWidth = textWidthOf(word);
+      const separatorWidth = lineWidth ? textWidthOf(" ") : 0;
+      if (lineWidth && lineWidth + separatorWidth + wordWidth > textWidth) {
+        lines += 1;
+        lineWidth = 0;
+      }
+      if (wordWidth > textWidth) {
+        const wordLines = Math.ceil(wordWidth / textWidth);
+        lines += wordLines - 1;
+        lineWidth = wordWidth % textWidth;
+      } else {
+        lineWidth += (lineWidth ? textWidthOf(" ") : 0) + wordWidth;
+      }
+    }
+    return Math.max(TOC_LAYOUT.rowHeight, lines * TOC_LAYOUT.rowLineHeight);
   };
 
   rows.forEach((row, index) => {
-    if (current.length >= capacity) flush();
     const hasFollowingRow = index < rows.length - 1;
-    if (row.kind === "chapter" && hasFollowingRow && current.length > 0 && current.length === capacity - 1) flush();
+    const height = rowHeight(row);
+    const nextHeight = hasFollowingRow ? rowHeight(rows[index + 1]) : 0;
+    if (current.length && usedHeight + height > availableHeight) flush();
+    if (row.kind === "chapter" && hasFollowingRow && current.length > 0 && usedHeight + height + nextHeight > availableHeight) flush();
     current.push(row);
+    usedHeight += height;
   });
   pages.push(current);
   return pages;
