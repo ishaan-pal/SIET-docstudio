@@ -6,6 +6,7 @@
 import { REPAGINATE_EVENT } from "./pagination-settle";
 
 const LETTER = { height: 1056, mm: [215.9, 279.4] as const };
+const CHAPTER_PAGE_HEIGHT = 1154;
 const A4 = { height: 1123, mm: [210, 297] as const };
 const SCALE = 2;
 /** JPEG at this quality looks identical to PNG for text pages, and is far faster to encode. */
@@ -159,8 +160,8 @@ function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number 
   }
   const end = Math.max(shell.scrollHeight, shell.offsetHeight);
   const remaining = Math.round(end - top);
-  if (remaining > 20) slices.push({ top: Math.round(top), height: Math.min(remaining, LETTER.height) });
-  if (!slices.length) slices.push({ top: 0, height: Math.min(end || LETTER.height, LETTER.height) });
+  if (remaining > 20) slices.push({ top: Math.round(top), height: Math.min(remaining, CHAPTER_PAGE_HEIGHT) });
+  if (!slices.length) slices.push({ top: 0, height: Math.min(end || CHAPTER_PAGE_HEIGHT, CHAPTER_PAGE_HEIGHT) });
   return slices;
 }
 
@@ -169,7 +170,7 @@ function lastPageOverflow(shell: HTMLElement): number {
   const gaps = visibleGaps(shell);
   const top = gaps.length ? gaps[gaps.length - 1].getBoundingClientRect().bottom - shell.getBoundingClientRect().top : 0;
   const end = Math.max(shell.scrollHeight, shell.offsetHeight);
-  return Math.max(0, Math.round(end - top - LETTER.height));
+  return Math.max(0, Math.round(end - top - CHAPTER_PAGE_HEIGHT));
 }
 
 function collectSheets(root: HTMLElement): Sheet[] {

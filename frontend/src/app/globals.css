@@ -1576,7 +1576,7 @@
   width: 816px !important;
   min-width: 816px !important;
   max-width: 816px !important;
-  min-height: 0 !important;
+  min-height: 1154px !important;
   height: auto !important;
   flex: 0 0 816px !important;
   padding: 0 !important;
@@ -1596,7 +1596,7 @@
   box-sizing: border-box !important;
   width: 816px !important;
   max-width: 816px !important;
-  min-height: 0;
+  min-height: 1154px;
   height: auto !important;
   margin: 0 auto;
   padding-top: 0 !important;
@@ -1740,7 +1740,7 @@
   width: 816px !important;
   min-width: 816px !important;
   max-width: 816px !important;
-  min-height: 1056px !important;
+  min-height: 1154px !important;
   height: auto !important;
   flex: 0 0 816px !important;
   margin: 0 auto !important;
@@ -1762,7 +1762,7 @@
   width: 816px !important;
   min-width: 816px !important;
   max-width: 816px !important;
-  min-height: 1056px;
+  min-height: 1154px;
   height: auto !important;
   margin: 0 !important;
   border: 0 !important;
@@ -2135,12 +2135,12 @@
   left: calc(-1 * var(--rm-margin-left, 105px));
   bottom: calc(
     var(--rm-page-content-first,
-      calc(var(--rm-page-height, 1056px) - var(--rm-margin-bottom, 96px) - 16px)
-    ) - var(--rm-page-height, 1056px)
+      calc(var(--rm-page-height, 1154px) - var(--rm-margin-bottom, 96px) - 16px)
+    ) - var(--rm-page-height, 1154px)
   );
   display: block;
   width: var(--rm-page-width, 816px);
-  height: var(--rm-page-height, 1056px);
+  height: var(--rm-page-height, 1154px);
   box-sizing: border-box;
   background: #fff;
   border: 1px solid #e6e9f0;
@@ -2159,12 +2159,12 @@
     var(--rm-margin-top, 66.5px) +
     var(--rm-content-margin-top, 0px) +
     var(--rm-page-content-general,
-      calc(var(--rm-page-height, 1056px) - var(--rm-margin-top, 66.5px) - var(--rm-margin-bottom, 96px) - 16px)
-    ) - var(--rm-page-height, 1056px)
+      calc(var(--rm-page-height, 1154px) - var(--rm-margin-top, 66.5px) - var(--rm-margin-bottom, 96px) - 16px)
+    ) - var(--rm-page-height, 1154px)
   );
   display: block;
   width: var(--rm-page-width, 816px);
-  height: var(--rm-page-height, 1056px);
+  height: var(--rm-page-height, 1154px);
   box-sizing: border-box;
   background: #fff;
   border: 1px solid #e6e9f0;
