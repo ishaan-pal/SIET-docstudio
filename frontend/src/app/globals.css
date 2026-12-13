@@ -1058,7 +1058,7 @@
 
 /* SIET report body margins on the 816 × 1056 px Letter canvas. */
 .a4-page.content-page {
-  padding: 66.5px 70px 120px 105px;
+  padding: 66.5px 70px 96px 105px;
 }
 
 .chapter-label {
@@ -1228,7 +1228,7 @@
   .editor-guidance,
   .section-builder { display: none !important; }
   .content-page-wrap { width: auto; max-width: none; margin: 0; gap: 0; }
-  .a4-page.content-page { padding: 66.5px 70px 120px 105px !important; }
+  .a4-page.content-page { padding: 66.5px 70px 96px 105px !important; }
   .document-prose { min-height: 0; }
 }
 
@@ -2058,7 +2058,7 @@
 }
 .a4-page.content-page.siet-paginated-shell .rm-with-pagination .rm-page-footer-content {
   position: relative !important;
-  top: 60px !important;
+  top: 48px !important;
   display: block !important;
   width: 100% !important;
   text-align: center !important;
@@ -2135,7 +2135,7 @@
   left: calc(-1 * var(--rm-margin-left, 105px));
   bottom: calc(
     var(--rm-page-content-first,
-      calc(var(--rm-page-height, 1056px) - var(--rm-margin-bottom, 120px) - 16px)
+      calc(var(--rm-page-height, 1056px) - var(--rm-margin-bottom, 96px) - 16px)
     ) - var(--rm-page-height, 1056px)
   );
   display: block;
@@ -2159,7 +2159,7 @@
     var(--rm-margin-top, 66.5px) +
     var(--rm-content-margin-top, 0px) +
     var(--rm-page-content-general,
-      calc(var(--rm-page-height, 1056px) - var(--rm-margin-top, 66.5px) - var(--rm-margin-bottom, 120px) - 16px)
+      calc(var(--rm-page-height, 1056px) - var(--rm-margin-top, 66.5px) - var(--rm-margin-bottom, 96px) - 16px)
     ) - var(--rm-page-height, 1056px)
   );
   display: block;

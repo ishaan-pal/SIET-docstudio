@@ -834,7 +834,7 @@ const SIET_PAGE = {
   gap: 28,
   top: 66.5,
   right: 70,
-  bottom: 120,
+  bottom: 96,
   left: 105,
 };
 
