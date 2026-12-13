@@ -205,7 +205,8 @@ function collectSheets(root: HTMLElement): Sheet[] {
       if (page.classList.contains("cert-page-off")) continue;
       const width = Math.round(page.offsetWidth) || 794;
       const paper = paperOf(width);
-      const pageHeight = paper === "letter" ? LETTER.height : A4.height;
+      const isListPage = page.classList.contains("toc-page") || page.classList.contains("list-page");
+      const pageHeight = isListPage ? CHAPTER_PAGE_HEIGHT : paper === "letter" ? LETTER.height : A4.height;
       const height = Math.round(page.getBoundingClientRect().height);
       const numberFor = () => {
         if (paper !== "letter") return undefined;

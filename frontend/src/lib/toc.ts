@@ -42,7 +42,7 @@ export const TOC_COLUMN_LABELS = { description: "DESCRIPTION", page: "PAGE NO." 
  */
 export const TOC_LAYOUT = {
   pageWidth: 816,
-  pageHeight: 1056,
+  pageHeight: 1154,
   left: 105,
   width: 641,
   titleTop: 66.5,
