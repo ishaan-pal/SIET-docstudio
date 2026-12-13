@@ -55,6 +55,7 @@ export const TOC_LAYOUT = {
   continuationTop: 66.5,
   bottomMargin: 96,
   rowHeight: 35,
+  subRowHeight: 31,
   rowLineHeight: 16,
   pageColumnWidth: 96,
   subRowIndent: 16,
@@ -258,7 +259,8 @@ export function paginateToc(rows: readonly TocRow[]): TocRow[][] {
         lineWidth += (lineWidth ? textWidthOf(" ") : 0) + wordWidth;
       }
     }
-    return Math.max(TOC_LAYOUT.rowHeight, lines * TOC_LAYOUT.rowLineHeight);
+    const minimumHeight = row.kind === "section" ? TOC_LAYOUT.subRowHeight : TOC_LAYOUT.rowHeight;
+    return Math.max(minimumHeight, lines * TOC_LAYOUT.rowLineHeight);
   };
 
   rows.forEach((row, index) => {

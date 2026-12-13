@@ -67,7 +67,8 @@ const styles = {
 
 /** Bold rows: the header and each chapter (title and page number). Back matter: bold title, plain page number. */
 function rowStyle(kind: TocRow["kind"] | "head"): CSSProperties {
-  return kind === "head" || kind === "chapter" ? { ...styles.row, fontWeight: 700 } : styles.row;
+  const row = kind === "section" ? { ...styles.row, minHeight: TOC_LAYOUT.subRowHeight } : styles.row;
+  return kind === "head" || kind === "chapter" ? { ...row, fontWeight: 700 } : row;
 }
 
 function labelStyle(kind: TocRow["kind"] | "head"): CSSProperties {

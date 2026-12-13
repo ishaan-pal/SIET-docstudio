@@ -1105,7 +1105,7 @@
 .document-prose h2 {
   font-family: "Times New Roman", Times, serif;
   font-size: 12pt;
-  line-height: 1;
+  line-height: 1.5;
   font-weight: 700;
   font-style: normal;
   text-align: left !important;
@@ -1248,7 +1248,7 @@
 .document-prose h2 {
   font-family: "Times New Roman", Times, serif !important;
   font-size: 12pt !important;
-  line-height: 1 !important;
+  line-height: 1.5 !important;
   font-weight: 700 !important;
   font-style: normal !important;
   text-align: left !important;
