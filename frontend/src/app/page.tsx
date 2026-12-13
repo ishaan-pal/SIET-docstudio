@@ -134,9 +134,11 @@ function CoverPage({ metadata, setMetadata, documentTitle }: { metadata: Metadat
   useEffect(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (!ctx) return;
-    ctx.font = '700 18.667px "Times New Roman", Times, serif';
     const text = metadata.department || "Enter department / branch";
-    setBranchWidth(Math.min(560, Math.ceil(ctx.measureText(text).width) + 6));
+    void document.fonts?.ready.then(() => {
+      ctx.font = '700 18.667px "Times New Roman", Times, serif';
+      setBranchWidth(Math.min(560, Math.ceil(ctx.measureText(text).width) + 16));
+    });
   }, [metadata.department]);
 
   return (
@@ -832,7 +834,7 @@ const SIET_PAGE = {
   gap: 28,
   top: 66.5,
   right: 70,
-  bottom: 96,
+  bottom: 120,
   left: 105,
 };
 

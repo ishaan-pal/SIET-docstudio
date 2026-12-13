@@ -153,7 +153,7 @@ function chapterSlices(shell: HTMLElement): Array<{ top: number; height: number 
     const rect = gap.getBoundingClientRect();
     const gapTop = rect.top - origin;
     const gapBottom = rect.bottom - origin;
-    const height = Math.round(gapTop - top);
+    const height = Math.floor(gapTop - top) - 2;
     if (height > 20) slices.push({ top: Math.round(top), height });
     top = gapBottom;
   }
@@ -259,7 +259,8 @@ function freezeFields(source: HTMLElement, clone: HTMLElement): void {
     replacement.style.textTransform = computed.textTransform;
     replacement.style.color = computed.color;
     replacement.style.padding = computed.padding;
-    replacement.style.whiteSpace = live instanceof HTMLTextAreaElement ? "pre-wrap" : computed.whiteSpace;
+    replacement.style.whiteSpace = live instanceof HTMLTextAreaElement ? "pre-wrap" : "nowrap";
+    if (!(live instanceof HTMLTextAreaElement)) replacement.style.overflow = "visible";
     replacement.style.overflowWrap = "break-word";
     if (computed.position === "absolute" || computed.position === "fixed") {
       replacement.style.position = computed.position;
