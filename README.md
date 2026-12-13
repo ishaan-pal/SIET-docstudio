@@ -108,5 +108,9 @@ Browser-authored documents remain in browser storage. Documents created through 
       <img src="https://ui-avatars.com/api/?name=Grok&size=100&background=111111&color=ffffff&bold=true&format=png" width="80" height="80" alt="Grok"/><br/>
       <sub><b>Grok</b></sub>
     </td>
+    <td align="center">
+      <img src="https://ui-avatars.com/api/?name=Codex&size=100&background=111111&color=ffffff&bold=true&format=png" width="80" height="80" alt="Codex"/><br/>
+      <sub><b>Codex</b></sub>
+    </td>
   </tr>
 </table>
