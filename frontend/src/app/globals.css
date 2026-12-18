@@ -3023,3 +3023,122 @@ button.brand-lockup:focus-visible, .rail-brand:focus-visible { outline: 2px soli
 @media (prefers-reduced-motion: reduce) {
   .mcp-copy-icon, .mcp-endpoint-status { animation: none; }
 }
+
+/* ===== Mobile editor (<= 820px). Desktop and PDF export are unaffected. ===== */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.mobile-backdrop { display: none; }
+.mobile-swipe-edge { display: none; }
+
+@media (max-width: 820px) {
+  .studio-shell { display: block; min-height: 100dvh; overflow-x: clip; }
+  .workspace { width: 100%; min-width: 0; }
+
+  /* Sections become a slide-in drawer */
+  .sidebar-slot {
+    display: block; position: fixed; inset: 0 auto 0 0; height: 100dvh; max-height: 100dvh;
+    width: min(86vw, 300px); z-index: 70; background: #fff;
+    box-shadow: 12px 0 36px rgba(24, 34, 53, .2);
+    transform: translateX(-105%); visibility: hidden; touch-action: pan-y;
+    overscroll-behavior: contain; will-change: transform;
+    transition: transform 320ms cubic-bezier(.22, 1, .36, 1), visibility 0s linear 320ms;
+  }
+  .studio-shell:not(.sections-collapsed) .sidebar-slot {
+    transform: translateX(0); visibility: visible;
+    transition: transform 320ms cubic-bezier(.22, 1, .36, 1), visibility 0s;
+  }
+  .sidebar-slot .left-sidebar {
+    display: flex; width: 100%; height: 100dvh; min-height: 0;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  }
+  .sidebar-slot .section-navigation {
+    min-height: 0; max-height: 100%; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y;
+  }
+  .section-rail { display: none; }
+  .mobile-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 65;
+    padding: 0; border: 0; background: rgba(24, 34, 53, .42);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    touch-action: none;
+    transition: opacity 220ms ease, visibility 0s linear 220ms;
+  }
+  .mobile-backdrop.is-visible {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transition: opacity 220ms ease, visibility 0s;
+  }
+  .mobile-swipe-edge {
+    display: block; position: fixed; z-index: 28; top: 0; bottom: 0; left: 0;
+    width: 28px; touch-action: pan-y; pointer-events: auto;
+  }
+
+  /* Top bar: fixed height, sticky, title truncates */
+  .topbar { position: sticky; top: 0; z-index: 30; height: 56px; padding: 0 8px; gap: 6px; flex-wrap: nowrap; }
+  .breadcrumbs { flex: 1; min-width: 0; gap: 6px; }
+  .breadcrumbs > span, .breadcrumbs > svg { display: none; }
+  .breadcrumbs strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .topbar-actions { flex: 0 0 auto; gap: 2px; }
+  .topbar-icon { width: 36px; height: 36px; }
+  .inspector-toggle { display: none; }
+  .export-button { height: 36px; padding: 0 10px; }
+  .export-error {
+    position: absolute; top: 100%; left: 8px; right: 8px; max-width: none; z-index: 31;
+    padding: 6px 10px; background: #fff; border: 1px solid #f0d0d8; border-radius: 6px; font-size: 11px;
+  }
+
+  /* Toolbar wraps (no overflow scrolling, so table/image pop-ups are not clipped) */
+  .editor-toolbar { position: sticky; top: 56px; z-index: 29; flex-wrap: wrap; overflow: visible; min-height: 44px; padding: 4px 8px; gap: 4px; }
+  .editor-toolbar > .toolbar-group:first-child,
+  .editor-toolbar > .toolbar-divider:nth-child(2),
+  .editor-toolbar > .toolbar-spacer,
+  .editor-toolbar > .locked-format { display: none; }
+  .tool-button { height: 36px; min-width: 36px; }
+  .media-error { white-space: normal; margin-left: 4px; }
+  .media-context-bar { padding: 0 8px; }
+  .media-context-bar > * { flex: 0 0 auto; }
+
+  /* Canvas */
+  .canvas-scroll {
+    width: 100%; min-width: 0; padding: 10px 0 20px;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+  }
+  .canvas-heading { padding: 0 12px; margin-bottom: 10px; gap: 10px; }
+  .canvas-heading h1 { font-size: 15px; line-height: 1.25; }
+  .canvas-footer { max-width: none; padding: 0 12px; flex-wrap: wrap; gap: 4px 12px; }
+  .canvas-footer span:last-child { display: none; }
+
+  /* Wrappers around the pages (scoped to .page-stage so the PDF export copy is untouched) */
+  .page-stage .content-page-wrap { width: 100%; max-width: 100%; flex: 1 1 100%; align-items: flex-start; padding: 0 8px; }
+  .page-stage .editor-guidance { width: 100%; }
+  .page-stage .cert-wrap,
+  .page-stage .abstract-wrap { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .page-stage .cert-toolbar,
+  .page-stage .ack-ai { width: calc(100% - 16px); }
+  .page-stage .ack-ai-row { grid-template-columns: 1fr; }
+  .page-stage .ack-ai-field input,
+  .page-stage .ack-ai-field textarea { font-size: 16px; } /* stops iOS zooming on focus */
+
+  /* Static pages retain their fixed document layout while fitting the viewport. */
+  .page-stage .a4-page:not(.siet-paginated-shell) { zoom: var(--page-fit, 1); }
+
+  /* Chapter pages scale visually. Their untransformed layout box stays at 816px,
+     preserving PaginationPlus measurements and page breaks. */
+  .page-stage .mobile-page-frame { display: contents; }
+  .page-stage .mobile-page-frame.is-paginated {
+    display: block; position: relative; flex: 0 0 auto;
+    width: calc(816px * var(--page-fit, 1));
+    height: calc(var(--mobile-page-height, 1056px) * var(--page-fit, 1));
+  }
+  .page-stage .mobile-page-frame.is-paginated > .a4-page {
+    position: absolute !important; top: 0; left: 0; margin: 0 !important;
+    transform: scale(var(--page-fit, 1)) !important;
+    transform-origin: top left !important;
+  }
+
+  /* Crop dialog fits a phone */
+  .crop-dialog { width: calc(100vw - 8px); max-width: 400px; padding: 14px 8px; overflow-x: auto; }
+}
+
+@media (max-width: 820px) and (prefers-reduced-motion: reduce) {
+  .sidebar-slot, .mobile-backdrop, .mobile-backdrop.is-visible { transition: none; }
+}

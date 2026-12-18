@@ -1248,6 +1248,24 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
   const initialEditorContent = paginatedChapter ? ensureChapterDocumentHeader(section, cleanedInitialContent) : cleanedInitialContent;
   const chapterNumber = section.chapter ? Number(/\d+/.exec(section.chapter)?.[0] ?? 0) : null;
   const pageRef = useRef<HTMLDivElement | null>(null);
+
+  // Size the visual mobile frame from the real page without changing the page's
+  // layout box or the dimensions PaginationPlus uses to calculate page breaks.
+  useEffect(() => {
+    const page = pageRef.current;
+    const frame = page?.parentElement;
+    if (!page || !frame || !paginatedChapter) return;
+    const updateHeight = () => frame.style.setProperty("--mobile-page-height", `${page.offsetHeight}px`);
+    updateHeight();
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateHeight) : null;
+    observer?.observe(page);
+    window.addEventListener("resize", updateHeight);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateHeight);
+      frame.style.removeProperty("--mobile-page-height");
+    };
+  }, [paginatedChapter, section.id]);
   type SectionActionControl = {
     pos: number;
     insertAt: number;
@@ -1759,6 +1777,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
 
   return <div className="content-page-wrap">
     {!readOnly && section.guidance && <div className="editor-guidance"><CircleHelp size={14} /><span>{section.guidance}</span></div>}
+    <div className={`mobile-page-frame${paginatedChapter ? " is-paginated" : ""}`}>
     <div className={`a4-page content-page${paginatedChapter ? " siet-paginated-shell" : ""}`} ref={pageRef}>
       {paginatedChapter && <style>{SIET_PAGE_FIT_CSS}</style>}
       {!paginatedChapter && section.chapter && <div className="chapter-label">{section.chapter}</div>}
@@ -1815,6 +1834,7 @@ function TextPage({ section, content, onChange, onEditor, enableSectionBuilder, 
       )}
 
       {!paginatedChapter && <div className="paper-page-number">{pageLabel ?? section.page}</div>}
+    </div>
     </div>
   </div>;
 }
@@ -2259,6 +2279,26 @@ export default function Home() {
   const [loaded, setLoaded] = useState(false);
   const [showInspector, setShowInspector] = useState(true);
   const [showSections, setShowSections] = useState(true);
+  const sidebarTouchStart = useRef<{ x: number; y: number; fromDrawer: boolean } | null>(null);
+
+  const onWorkspacePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType === "mouse" || !window.matchMedia("(max-width: 820px)").matches) return;
+    sidebarTouchStart.current = {
+      x: event.clientX,
+      y: event.clientY,
+      fromDrawer: Boolean((event.target as HTMLElement).closest(".sidebar-slot")),
+    };
+  };
+  const onWorkspacePointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const start = sidebarTouchStart.current;
+    sidebarTouchStart.current = null;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dy) > 70 || Math.abs(dx) < 64) return;
+    if (!showSections && start.x <= 28 && dx > 0) setShowSections(true);
+    else if (showSections && start.fromDrawer && dx < 0) setShowSections(false);
+  };
 
   useEffect(() => {
     const open = new URLSearchParams(window.location.search).get("open");
@@ -2285,6 +2325,26 @@ export default function Home() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedDocument, showSections, showInspector]);
+
+  // Mobile: start with both panels closed so the page is visible first.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 820px)").matches) {
+      setShowSections(false);
+      setShowInspector(false);
+    }
+  }, []);
+
+  // Mobile: scale factor for fixed-size pages (CSS only applies it at <= 820px).
+  useEffect(() => {
+    const apply = () => {
+      const width = document.documentElement.clientWidth;
+      document.documentElement.style.setProperty("--page-fit", String(Math.min(1, Math.max(0.3, (width - 16) / 816))));
+    };
+    apply();
+    window.addEventListener("resize", apply);
+    return () => window.removeEventListener("resize", apply);
+  }, []);
+
   const [certImage, setCertImage] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -2553,14 +2613,18 @@ export default function Home() {
 
   const groups: Group[] = ["Front matter", "Main content", "Back matter"];
   const updateContent = (value: string) => setContentMap((current) => ({ ...current, [activeId]: value }));
-  const changeSection = (id: string) => { setActiveId(id); setEditor(null); };
+  const changeSection = (id: string) => {
+    setActiveId(id);
+    setEditor(null);
+    if (window.matchMedia("(max-width: 820px)").matches) setShowSections(false);
+  };
 
   if (selectedDocument === null) {
     return <DocumentChooser onSelect={selectDocument} />;
   }
-  return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`} data-draft-loaded={String(loaded)}>
+  return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`} data-draft-loaded={String(loaded)} onPointerDown={onWorkspacePointerDown} onPointerUp={onWorkspacePointerUp} onPointerCancel={() => { sidebarTouchStart.current = null; }}>
     <div className="sidebar-slot">
-      <nav className="section-rail" aria-label="Sections (collapsed)" aria-hidden={showSections}>
+      <nav className="section-rail" aria-label="Sections (collapsed)">
         <button type="button" className="rail-brand" title="Back to all documents" aria-label="SIET Studio, back to all documents" onClick={leaveWorkspace}><div className="brand-mark">S</div></button>
         <button type="button" className="rail-expand" title="Show sections ( [ )" aria-label="Show sections" onClick={() => setShowSections(true)}><PanelLeftOpen size={17} /></button>
         <div className="rail-list">
@@ -2582,7 +2646,7 @@ export default function Home() {
         </div>
         <div className="rail-progress" title={`${started} of ${activeSectionList.length} sections started`}>{Math.round(started / activeSectionList.length * 100)}%</div>
       </nav>
-      <aside className="left-sidebar" aria-hidden={!showSections}>
+      <aside className="left-sidebar">
         <button type="button" className="sidebar-collapse" title="Hide sections ( [ )" aria-label="Hide sections" onClick={() => setShowSections(false)}><PanelLeftClose size={16} /></button>
       <button type="button" className="brand-lockup" title="Back to all documents" aria-label="SIET Studio, back to all documents" onClick={leaveWorkspace}>
         <div className="brand-mark">S</div>
@@ -2596,7 +2660,7 @@ export default function Home() {
       </aside></div>
 
     <section className="workspace">
-      <header className="topbar"><div className="breadcrumbs"><button className={`topbar-icon${showSections ? " is-on" : ""}`} type="button" aria-pressed={showSections} aria-label="Toggle sections" title={`${showSections ? "Hide" : "Show"} sections ( [ )`} onClick={() => setShowSections((v) => !v)}>{showSections ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}</button><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled={exporting} title={exportError || "Download this document as a PDF"} onClick={() => { if (!exporting) { setExportError(""); setExporting(true); } }}><ArrowDownToLine size={15} /> {exporting ? "Preparing…" : "Export PDF"}</button>{exportError && <span className="export-error" role="alert">{exportError}</span>}<button className={`inspector-toggle${showInspector ? " is-on" : ""}`} type="button" aria-pressed={showInspector} aria-controls="document-panel" title={`${showInspector ? "Hide" : "Show"} page settings ( ] )`} onClick={() => setShowInspector((v) => !v)}>{showInspector ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button></div></header>
+      <header className="topbar"><div className="breadcrumbs"><button className={`topbar-icon mobile-sections-toggle${showSections ? " is-on" : ""}`} type="button" aria-pressed={showSections} aria-label="Toggle sections" title={`${showSections ? "Hide" : "Show"} sections ( [ )`} onClick={() => setShowSections((v) => !v)}>{showSections ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}</button><span>Documents</span><ChevronRight size={14} /><strong>{DOCUMENT_TITLES[selectedDocument]}</strong><span className="template-pill">SIET TEMPLATE</span></div><div className="topbar-actions"><span className="save-indicator"><span className="save-dot" />{saveState}</span><button className="topbar-icon" type="button" title="Undo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().undo().run()}><Undo2 size={16} /></button><button className="topbar-icon" type="button" title="Redo" disabled={!editor} style={editor ? undefined : DISABLED_TOOL_STYLE} onClick={() => editor?.chain().focus().redo().run()}><Redo2 size={16} /></button><button className="export-button" type="button" disabled={exporting} title={exportError || "Download this document as a PDF"} onClick={() => { if (!exporting) { setExportError(""); setExporting(true); } }}><ArrowDownToLine size={15} /> {exporting ? "Preparing…" : "Export PDF"}</button>{exportError && <span className="export-error" role="alert">{exportError}</span>}<button className={`inspector-toggle${showInspector ? " is-on" : ""}`} type="button" aria-pressed={showInspector} aria-controls="document-panel" title={`${showInspector ? "Hide" : "Show"} page settings ( ] )`} onClick={() => setShowInspector((v) => !v)}>{showInspector ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button></div></header>
       <div className="editor-toolbar">
         <div className="toolbar-group"><span className="style-select locked-style-label"><LockKeyhole size={11} /> SIET text styles</span><span className="font-select">Times New Roman</span><span className="size-select">12 pt</span></div>
         <div className="toolbar-divider" /><div className="toolbar-group"><ToolButton title="Bold" disabled={!editor} active={editor?.isActive("bold")} onClick={() => editor?.chain().focus().toggleBold().run()}><Bold size={15} /></ToolButton><ToolButton title="Italic" disabled={!editor} active={editor?.isActive("italic")} onClick={() => editor?.chain().focus().toggleItalic().run()}><Italic size={15} /></ToolButton><ToolButton title="Bullet list" disabled={!editor} active={editor?.isActive("bulletList")} onClick={() => editor?.chain().focus().toggleBulletList().run()}><List size={16} /></ToolButton><ToolButton title="Numbered list" disabled={!editor} active={editor?.isActive("orderedList")} onClick={() => editor?.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></ToolButton></div>
@@ -2610,13 +2674,15 @@ export default function Home() {
       </div>
     </section>
 
-    <div className="inspector-slot"><aside className="right-inspector" id="document-panel" aria-hidden={!showInspector}><div className="inspector-header"><div><span className="eyebrow">DOCUMENT PANEL</span><h2>Page settings</h2></div><button className="icon-quiet" type="button" onClick={() => setShowInspector(false)} aria-label="Close settings"><X size={16} /></button></div>
+    <div className="inspector-slot"><aside className="right-inspector" id="document-panel"><div className="inspector-header"><div><span className="eyebrow">DOCUMENT PANEL</span><h2>Page settings</h2></div><button className="icon-quiet" type="button" onClick={() => setShowInspector(false)} aria-label="Close settings"><X size={16} /></button></div>
       <div className="inspector-section"><div className="inspector-section-title"><span>Template</span><span className="status-tag"><Check size={11} /> Active</span></div><div className="template-summary"><div className="template-thumbnail"><FileText size={21} /></div><div><strong>SIET {DOCUMENT_TITLES[selectedDocument]} Cover</strong><span>{DOCUMENT_TITLES[selectedDocument]} · Shared template</span></div></div><div className="template-lock-note"><LockKeyhole size={13} /> College-defined layout and styles are protected.</div></div>
       <div className="inspector-section"><div className="inspector-section-title">Page layout</div><div className="setting-row"><span>Paper size</span><strong>{isLetter ? "US Letter" : "A4"}</strong></div><div className="setting-row"><span>Orientation</span><strong>Portrait</strong></div><div className="setting-row"><span>Font family</span><strong>Times New Roman</strong></div><div className="setting-row"><span>Typography</span><strong>{activeId === "cover" ? "12–24 pt by field" : "12 pt"}</strong></div><div className="setting-row"><span>Layout</span><strong>{isLetter ? "Fixed positions" : "1.5 spacing"}</strong></div><div className="setting-row"><span>Alignment</span><strong>Justified</strong></div></div>
       <div className="inspector-section"><div className="inspector-section-title"><span>{isLetter ? "Page positioning" : "Page margins"}</span><LockKeyhole size={13} /></div>{isLetter ? <p className="setting-footnote">This page follows the uploaded US Letter reference with fixed element positions. The reference does not specify a separate numeric margin rule for it.</p> : <><div className="margin-diagram"><div className="margin-paper"><div className="margin-inner">TEXT AREA</div></div></div><div className="margin-values"><span>Left <b>1.5</b></span><span>Right <b>1.0</b></span><span>Top <b>1.25</b></span><span>Bottom <b>1.0</b></span></div><p className="setting-footnote">Margins shown are the SIET report-body instructions, not the cover-page measurements.</p></>}</div>
       <div className="inspector-section guidance-inspector"><div className="inspector-section-title">Section guidance</div><p>{activeSection.guidance || "Enter your details in the designated fields. Fixed institutional text and layout are maintained by the template."}</p></div>
       <div className="inspector-bottom"><div className="secure-icon"><LockKeyhole size={14} /></div><div><strong>Formatting is protected</strong><span>Fixed text and editable areas are separated in this prototype.</span></div></div>
     </aside></div>
+    <button type="button" className={`mobile-backdrop${showSections ? " is-visible" : ""}`} aria-label="Close sections" tabIndex={showSections ? 0 : -1} onClick={() => setShowSections(false)} />
+    {!showSections && <span className="mobile-swipe-edge" aria-hidden="true" />}
     {exporting && createPortal(
       <>
         <div className="pdf-export-overlay" role="status">Preparing PDF…</div>
