@@ -72,7 +72,11 @@ function validateMetadata(titleArg, subjectArg, fileName) {
 }
 
 async function main() {
-  const [filePath, titleArg, subjectArg] = process.argv.slice(2);
+  // pnpm/npm may forward the conventional "--" separator to the script.
+  const args = process.argv.slice(2);
+  if (args[0] === "--") args.shift();
+
+  const [filePath, titleArg, subjectArg] = args;
 
   if (!filePath || !titleArg) {
     console.error('Usage: pnpm cheatsheets:add -- <file.pdf> "<Title>" ["<Subject>"]');
