@@ -858,6 +858,46 @@
 }
 .document-pending-action:hover { background: #3f399c; }
 
+/* Practical File: coming-soon screen */
+.pcs-card { display: flex; align-items: center; gap: 28px; max-width: 760px; }
+.pcs-copy { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.pcs-copy > p { margin: 0 0 24px; color: var(--dh-muted); font-size: 14px; line-height: 1.7; text-wrap: pretty; }
+.pcs-copy h1 { text-wrap: balance; }
+.pcs-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+  color: var(--dh-accent); background: var(--dh-accent-soft); border-radius: 999px;
+  font: 650 11px/1 var(--dh-mono); letter-spacing: .08em; text-transform: uppercase;
+}
+.pcs-buddy { flex: none; width: 170px; height: auto; overflow: visible; }
+.pcs-body { animation: pcs-bob 3.2s ease-in-out infinite; transform-origin: 70px 150px; }
+.pcs-sheet { fill: var(--dh-card); stroke: var(--dh-ink); stroke-width: 3; stroke-linejoin: round; }
+.pcs-fold { fill: var(--dh-accent-soft); stroke: var(--dh-ink); stroke-width: 3; stroke-linejoin: round; }
+.pcs-margin { stroke: var(--dh-margin); stroke-width: 2; }
+.pcs-eyes { fill: var(--dh-ink); animation: pcs-blink 4.6s infinite; transform-box: fill-box; transform-origin: center; }
+.pcs-shine { fill: var(--dh-card); }
+.pcs-cheek { fill: var(--dh-margin); opacity: .55; }
+.pcs-smile { fill: none; stroke: var(--dh-ink); stroke-width: 3; stroke-linecap: round; }
+.pcs-text { stroke: var(--dh-rule); stroke-width: 4; stroke-linecap: round; }
+.pcs-flask { animation: pcs-swirl 3.2s ease-in-out infinite; transform-origin: 126px 118px; }
+.pcs-glass { fill: var(--dh-card); stroke: var(--dh-ink); stroke-width: 3; stroke-linejoin: round; }
+.pcs-liquid { fill: var(--dh-accent); opacity: .85; }
+.pcs-rim { stroke: var(--dh-ink); stroke-width: 3.5; stroke-linecap: round; }
+.pcs-bubbles circle { fill: var(--dh-accent); opacity: 0; animation: pcs-bubble 2.4s ease-out infinite; }
+.pcs-bubbles circle:nth-child(2) { animation-delay: .8s; }
+.pcs-bubbles circle:nth-child(3) { animation-delay: 1.6s; }
+@keyframes pcs-bob { 50% { transform: translateY(-5px) rotate(-1.5deg); } }
+@keyframes pcs-swirl { 50% { transform: rotate(6deg); } }
+@keyframes pcs-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes pcs-bubble { 0% { opacity: 0; transform: translateY(8px); } 30% { opacity: .7; } 100% { opacity: 0; transform: translateY(-14px); } }
+@media (max-width: 640px) {
+  .pcs-card { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .pcs-buddy { width: 128px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pcs-body, .pcs-flask, .pcs-eyes, .pcs-bubbles circle { animation: none; }
+  .pcs-bubbles circle { opacity: .5; }
+}
+
 /* Staged entrance (backwards fill so hover transforms still work afterwards) */
 @keyframes dh-rise { from { opacity: 0; transform: translateY(14px); } }
 .document-home-header,
