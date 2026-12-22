@@ -16,6 +16,7 @@ import { CHAPTER_LAYOUT_VERSION, DOCUMENT_CHAPTERS, buildDocumentSections, chapt
 import { ReferenceNumbering } from "@/lib/reference-numbering";
 import { McpIntegration } from "@/components/McpIntegration";
 import { PracticalComingSoon } from "@/components/PracticalComingSoon";
+import { NotesLibrary } from "@/components/NotesLibrary";
 import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind, type ListRow } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages, type TocPageSources, type TocRow } from "@/lib/toc";
 import { downloadDocumentPdf, pdfFileName } from "@/lib/export-pdf";
@@ -28,7 +29,7 @@ import TextAlign from "@tiptap/extension-text-align";
 import {
   ArrowDownToLine, ArrowLeft,
   Bold, BookOpen, Check, ChevronRight, CircleHelp, FileText,
-  Italic, List, ListOrdered, LockKeyhole, MoreHorizontal,
+  Italic, List, ListOrdered, LockKeyhole, MoreHorizontal, NotebookPen, ScrollText,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, ShieldCheck, Undo2, X,
 } from "lucide-react";
 
@@ -2065,7 +2066,7 @@ const SHEETS: Record<DocumentKind, { page: string; parts: SheetPart[] }> = {
   },
 };
 
-function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void }) {
+function DocumentChooser({ onSelect, onOpenLibrary }: { onSelect: (kind: DocumentKind) => void; onOpenLibrary: () => void }) {
   const { text, idle, still } = useTypewriter(HERO_LINES);
   const [preview, setPreview] = useState<DocumentKind>("project-report");
   const revealRef = useRef<HTMLDivElement>(null);
@@ -2204,6 +2205,26 @@ function DocumentChooser({ onSelect }: { onSelect: (kind: DocumentKind) => void 
           })}
         </section>
 
+        <section className="nl-entry-section" aria-labelledby="nl-entry-heading">
+          <span className="document-home-eyebrow" id="nl-entry-heading">STUDY LIBRARY</span>
+          <button
+            type="button"
+            className="document-choice-card document-choice-ready nl-entry-card"
+            onPointerMove={trackPointer}
+            onClick={onOpenLibrary}
+          >
+            <span className="nl-entry-folders" aria-hidden="true">
+              <span className="nl-folder-art"><span className="nl-folder-back" /><span className="nl-folder-sheet nl-folder-sheet-1" /><span className="nl-folder-sheet nl-folder-sheet-2" /><span className="nl-folder-front"><NotebookPen size={18} /></span></span>
+              <span className="nl-folder-art"><span className="nl-folder-back" /><span className="nl-folder-sheet nl-folder-sheet-1" /><span className="nl-folder-sheet nl-folder-sheet-2" /><span className="nl-folder-front"><ScrollText size={18} /></span></span>
+            </span>
+            <span className="nl-entry-copy">
+              <span className="document-choice-title">Notes / Cheatsheets</span>
+              <span className="document-choice-description">Browse subject-wise notes and one-page PDF cheatsheets for quick revision.</span>
+            </span>
+            <span className="document-choice-go"><ChevronRight size={16} className="document-choice-arrow" aria-hidden="true" /></span>
+          </button>
+        </section>
+
         <McpIntegration />
 
         <footer className="document-home-footer">
@@ -2263,6 +2284,31 @@ export default function Home() {
     workspaceHistoryActive.current = true;
     setSelectedDocument(kind);
   };
+
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const libraryHistoryActive = useRef(false);
+  const openLibrary = () => {
+    window.history.pushState({ ...(window.history.state ?? {}), sietStudioLibraryHistory: true }, "", window.location.href);
+    libraryHistoryActive.current = true;
+    setLibraryOpen(true);
+  };
+  const leaveLibrary = () => {
+    if (libraryHistoryActive.current) {
+      window.history.back();
+      return;
+    }
+    setLibraryOpen(false);
+  };
+  useEffect(() => {
+    if (!libraryOpen) return;
+    const onPop = () => {
+      if (!libraryHistoryActive.current) return;
+      libraryHistoryActive.current = false;
+      setLibraryOpen(false);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [libraryOpen]);
 
   const leaveWorkspace = () => {
     if (workspaceHistoryActive.current) {
@@ -2621,7 +2667,8 @@ export default function Home() {
   };
 
   if (selectedDocument === null) {
-    return <DocumentChooser onSelect={selectDocument} />;
+    if (libraryOpen) return <NotesLibrary onBack={leaveLibrary} />;
+    return <DocumentChooser onSelect={selectDocument} onOpenLibrary={openLibrary} />;
   }
   if (selectedDocument === "practical-file") {
     return <PracticalComingSoon onBack={leaveWorkspace} />;
