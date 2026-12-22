@@ -15,6 +15,7 @@ import { ListPage } from "@/components/ListPage";
 import { CHAPTER_LAYOUT_VERSION, DOCUMENT_CHAPTERS, buildDocumentSections, chapterCoverageText, initialChapterPageCounts, migrateDraftChapters, type DocumentKind, type Group, type SectionDef } from "@/lib/document-structure";
 import { ReferenceNumbering } from "@/lib/reference-numbering";
 import { McpIntegration } from "@/components/McpIntegration";
+import { PracticalComingSoon } from "@/components/PracticalComingSoon";
 import { buildListRows, countListRows, listPageCount, measureCaptionPages, paginateList, type ListKind, type ListRow } from "@/lib/lists";
 import { backMatterPages, buildTocRows, chapterStartPages, measureHeadingPages, paginateToc, totalChapterPages, type HeadingPages, type TocPageSources, type TocRow } from "@/lib/toc";
 import { downloadDocumentPdf, pdfFileName } from "@/lib/export-pdf";
@@ -1961,7 +1962,7 @@ const DOCUMENT_CHOICES: DocumentChoice[] = [
     id: "practical-file",
     title: "Practical File",
     description: "Organise practicals experiment by experiment, including aims, theory, procedures and outputs.",
-    detail: "Shared SIET editor",
+    detail: "Coming soon",
     available: true,
   },
 ];
@@ -2621,6 +2622,9 @@ export default function Home() {
 
   if (selectedDocument === null) {
     return <DocumentChooser onSelect={selectDocument} />;
+  }
+  if (selectedDocument === "practical-file") {
+    return <PracticalComingSoon onBack={leaveWorkspace} />;
   }
   return <main className={`studio-shell${showSections ? "" : " sections-collapsed"}${showInspector ? "" : " panel-closed"}`} data-draft-loaded={String(loaded)} onPointerDown={onWorkspacePointerDown} onPointerUp={onWorkspacePointerUp} onPointerCancel={() => { sidebarTouchStart.current = null; }}>
     <div className="sidebar-slot">
