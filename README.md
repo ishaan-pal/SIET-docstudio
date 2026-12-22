@@ -51,6 +51,30 @@ pnpm dev
 
 Open [http://localhost:3000](http://localhost:3000). The public homepage is available without signing in; protected drafts and MCP access require Auth0 OAuth.
 
+## Notes and cheatsheets
+
+The study library reads its catalogue from the Neon `public.docstudio_cheatsheets` table. Each row stores the title, subject, original filename, MIME type, byte size, upload timestamp, and PDF bytes (`BYTEA`). Files are limited to 10 MiB.
+
+To add a PDF, first make sure `DATABASE_URL` points to the intended Neon database. You can export it in your shell or put it in `frontend/.env.local` (never commit that file). The uploader also checks `.env.development.local`, `.env.production.local`, and `.env` when `DATABASE_URL` is not already set in the shell.
+
+From the `frontend` directory:
+
+```bash
+pnpm install
+pnpm cheatsheets:add -- "./path/to/python-cheatsheet.pdf" "Python Quick Reference" "Programming"
+```
+
+The subject is optional; it defaults to `General`.
+
+PowerShell users can set the production URL for the current terminal session before uploading:
+
+```powershell
+$env:DATABASE_URL = "YOUR_NEON_DATABASE_URL"
+pnpm cheatsheets:add -- ".\\path\\to\\python-cheatsheet.pdf" "Python Quick Reference" "Programming"
+```
+
+Use the direct Neon connection string for this one-off upload and keep it private. The uploader validates the PDF header, filename, title, subject, and size before inserting it. Once uploaded, the file appears in the Cheatsheets folder automatically; the page refreshes its listing periodically and has a manual Refresh control.
+
 ## Authentication and MCP
 
 The application uses Auth0 OAuth for browser sessions and Bearer-token authentication for the Streamable HTTP MCP endpoint at `/api/mcp`. Configure the confidential Auth0 client and Google Social Connection, then set `APP_BASE_URL`, `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `AUTH_SECRET` in `frontend/.env.local`. `MCP_RESOURCE` is optional and defaults to `${APP_BASE_URL}/api/mcp`.
